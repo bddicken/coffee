@@ -1,0 +1,33 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { finishMaterial } from './materials.js';
+import { buildOcclusion } from './occlusion.js';
+
+test('adds finishes to shared materials and keeps authored ones', () => {
+  const steel = finishMaterial(new THREE.MeshStandardMaterial({ name: 'stainless_brushed.001', metalness: 1, roughness: 0.3 }));
+  assert.ok(steel.isMeshPhysicalMaterial && 'PHYSICAL' in steel.defines);
+  assert.equal(steel.roughness, 0.3);
+  assert.ok(steel.anisotropy > 0 && steel.userData.worldGrain);
+  assert.equal(steel.clone().userData.worldGrain, true);
+
+  const authored = finishMaterial(new THREE.MeshPhysicalMaterial({ name: 'gauge_face', clearcoat: 0.2 }));
+  assert.equal(authored.clearcoat, 0.2);
+  const other = new THREE.MeshStandardMaterial({ name: 'brass' });
+  assert.equal(finishMaterial(other), other);
+  const dial = new THREE.MeshStandardMaterial({ name: 'gauge_face' });
+  assert.equal(finishMaterial(dial, true, true), dial);
+});
+
+test('fills the occupancy grid across large and sliver triangles', () => {
+  const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, 0, 1, 1, 1, 1], 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+  mesh.position.x = 5;
+  mesh.updateMatrixWorld();
+  const { texture, cell, origin } = buildOcclusion(mesh, new THREE.Box3().setFromObject(mesh), 20);
+  const { data, width, height } = texture.image;
+  const at = (x, y, z) => data[((Math.floor((z - origin.z) / cell) * height + Math.floor((y - origin.y) / cell)) * width + Math.floor((x - origin.x) / cell)) * 2];
+  assert.equal(at(5.3, 0.3, 0), 255);
+  assert.equal(at(5.5, 0.5, 1), 255);
+  assert.equal(at(5.8, 0.8, 0), 0);
+});

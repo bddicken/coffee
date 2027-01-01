@@ -3,11 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createPipeline } from './post.js';
+import { loadSetting, buildSetting, bakeShadow, ENV_PEAK, SHADOW } from './setting.js';
+import { finishMaterial, WORLD_GRAIN } from './materials.js';
 import { normalizeComponent } from './data.js';
+import { buildOcclusion } from './occlusion.js';
 
 export const FLOW_STYLES = {
   cold: { color: '#2f8cff', label: 'Cold water' },
@@ -19,57 +19,19 @@ export const FLOW_STYLES = {
 };
 export const flowStyle = (type) => FLOW_STYLES[type] ?? { color: '#3cc8a0', label: type };
 
-const HOME_DIR = new THREE.Vector3(0.55, 0.28, 1).normalize();
+const HOME_DIR = new THREE.Vector3(0.55, 0.24, 1).normalize();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const v3 = (a) => new THREE.Vector3(...a);
 
-// Product-photography studio baked into the environment map: a graded dome with soft-edged
-// softboxes and dark flags, which is what gives polished steel its contrast.
-function studioEnvironment() {
-  const env = new THREE.Scene();
-  env.add(new THREE.Mesh(new THREE.SphereGeometry(20, 64, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec3 vDir;
-      // Soft rectangle in azimuth/elevation degrees.
-      float box(vec2 p, vec2 c, vec2 h, float soft) {
-        vec2 d = p - c; d.x = mod(d.x + 180.0, 360.0) - 180.0;
-        vec2 e = smoothstep(h + soft, h - soft, abs(d));
-        return e.x * e.y;
-      }
-      void main() {
-        vec3 d = normalize(vDir);
-        vec2 p = degrees(vec2(atan(d.x, d.z), asin(d.y)));
-        float l = d.y > 0.0 ? mix(0.75, 0.45, smoothstep(0.0, 0.8, d.y)) : mix(0.5, 0.12, smoothstep(0.0, 0.5, -d.y));
-        l += 0.5 * exp(-abs(p.y - 6.0) / 8.0);
-        l *= 1.0 - 0.85 * box(p, vec2(0.0, -7.0), vec2(180.0, 3.0), 3.0);
-        l *= 1.0 - 0.8 * box(p, vec2(-15.0, 15.0), vec2(7.0, 30.0), 5.0);
-        l *= 1.0 - 0.8 * box(p, vec2(100.0, 15.0), vec2(8.0, 30.0), 5.0);
-        l *= 1.0 - 0.7 * box(p, vec2(-160.0, 15.0), vec2(10.0, 30.0), 5.0);
-        vec3 c = vec3(l);
-        c += vec3(1.0, 0.95, 0.9) * 5.0 * box(p, vec2(-55.0, 28.0), vec2(22.0, 16.0), 4.0);
-        c += vec3(0.92, 0.96, 1.0) * 2.5 * box(p, vec2(60.0, 18.0), vec2(20.0, 18.0), 6.0);
-        c += 6.0 * box(p, vec2(135.0, 20.0), vec2(4.0, 28.0), 2.0);
-        c += 6.0 * box(p, vec2(-120.0, 20.0), vec2(4.0, 28.0), 2.0);
-        c += 3.0 * box(p, vec2(20.0, 30.0), vec2(14.0, 10.0), 5.0);
-        c += 2.5 * box(p, vec2(180.0, 25.0), vec2(25.0, 10.0), 5.0);
-        vec2 top = abs(d.xz / max(d.y, 0.01));
-        c += 4.0 * step(0.0, d.y) * (1.0 - smoothstep(0.6, 0.75, top.x)) * (1.0 - smoothstep(0.4, 0.55, top.y));
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-  })));
-  return env;
-}
-
-function radialTexture(inner, outer, size = 256) {
-  const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
+function backdrop() {
+  const c = Object.assign(document.createElement('canvas'), { width: 512, height: 512 });
   const g = c.getContext('2d');
-  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, inner);
-  grad.addColorStop(1, outer);
+  const grad = g.createRadialGradient(256, 256, 0, 256, 256, 300);
+  grad.addColorStop(0, '#6f6862');
+  grad.addColorStop(1, '#2c2927');
   g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
+  g.fillRect(0, 0, 512, 512);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -77,21 +39,36 @@ function radialTexture(inner, outer, size = 256) {
 
 // Adds a rim glow for highlighted parts and a neutral x-ray look for ghosted ones.
 const focusDist = { value: 1 };
-function patchMaterial(material) {
+function patchMaterial(material, env) {
   const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 }, uGlass: { value: 0 }, uFocus: focusDist };
   if (!material.isMeshStandardMaterial) return u;
+  const grain = material.userData.worldGrain ? WORLD_GRAIN : '';
+  const clear = material.userData.seeThrough;
+  material.customProgramCacheKey = () => `part${grain ? 'g' : ''}${clear ? material.opacity : ''}`;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
+    Object.assign(shader.uniforms, u, env.uniforms);
     shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost, uGlass, uFocus;\n' + shader.fragmentShader
+      .replace('#include <envmap_physical_pars_fragment>', env.chunk)
+      .replace('#include <lights_physical_fragment>', grain + '\n#include <lights_physical_fragment>')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
         diffuseColor.rgb = mix(diffuseColor.rgb, uGlow, clamp(uGlow.r - 0.3, 0.0, 1.0) * 0.6);
         totalEmissiveRadiance += uGlow * (0.1 + 1.2 * rim * rim * rim);`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        // The environment map carries the highlights; the key light only models diffuse surfaces.
+        reflectedLight.directSpecular = vec3(0.0);
+        #ifdef USE_CLEARCOAT
+        clearcoatSpecularDirect = vec3(0.0);
+        #endif`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        ${clear ? `vec3 spec = reflectedLight.indirectSpecular;
+        float shown = clamp(gl_FragColor.a / ${Math.max(material.opacity, 0.01).toFixed(3)}, 0.0, 1.0);
+        gl_FragColor = vec4(max(gl_FragColor.rgb - spec, 0.0) * gl_FragColor.a + spec * shown, mix(gl_FragColor.a, shown, rim * rim * rim * rim * 0.6));` : ''}
         gl_FragColor = mix(gl_FragColor, vec4(gl_FragColor.rgb + uGlow * 0.4, gl_FragColor.a * (0.1 + 0.5 * rim * rim)), uGlass);
         // Fade ghosts between the camera and the subject so close-ups stay clear.
         float depthFade = smoothstep(0.45, 0.95, length(vViewPosition) / uFocus);
-        gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), (0.01 + 0.1 * rim * rim) * mix(0.15, 1.0, depthFade)), uGhost);`);
+        gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), (0.01 + 0.1 * rim * rim) * mix(0.15, 1.0, depthFade)), uGhost);
+        ${clear ? 'gl_FragColor.rgb *= mix(1.0, gl_FragColor.a, max(uGhost, uGlass));' : ''}`);
   };
   return u;
 }
@@ -113,23 +90,20 @@ function flowMaterial(color, length, xray) {
       }`,
     transparent: true,
     depthTest: !xray,
-    depthWrite: !xray,
+    depthWrite: false,
   });
 }
 
 export async function createViewer(container, { modelUrl, components: manifest }, { onSelect, onProgress }) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(container.clientWidth, container.clientHeight);
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 0.85;
+  renderer.transmissionResolutionScale = 0.5;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.VSMShadowMap;
   renderer.shadowMap.autoUpdate = false; // the scene is static between transitions
   container.appendChild(renderer.domElement);
 
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader()).setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(modelUrl, (e) => e.total && onProgress(e.loaded / e.total));
+  const [gltf, assets] = await Promise.all([loader.loadAsync(modelUrl, (e) => e.total && onProgress(e.loaded / e.total)), loadSetting(loader)]);
   const model = gltf.scene;
   model.updateMatrixWorld(true);
   // The floor is y = 0. Frame the body above it; parts reaching below (e.g. under a counter) show only on demand.
@@ -151,11 +125,97 @@ export async function createViewer(container, { modelUrl, components: manifest }
   const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), radius * 0.002);
   renderer.localClippingEnabled = hasBelow;
 
+  // Scene and lighting
+  const scene = new THREE.Scene();
+  const { meta } = assets;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const probe = pmrem.fromEquirectangular(assets.env).texture;
+  pmrem.dispose();
+  assets.env.dispose();
+  const studio = backdrop();
+  const keyDir = v3(meta.key).normalize();
+  const key = new THREE.DirectionalLight(0xfff8f0, 1.2);
+  key.position.copy(center).addScaledVector(keyDir, radius * 5);
+  key.target.position.copy(center);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.radius = 10;
+  key.shadow.intensity = 0.6;
+  key.shadow.blurSamples = 12;
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = radius * 0.004;
+  const reachShadow = Math.max(radius * 1.6, full.getSize(new THREE.Vector3()).length() * 0.6);
+  Object.assign(key.shadow.camera, { left: -reachShadow, right: reachShadow, top: reachShadow, bottom: -reachShadow, near: radius * 0.5, far: radius * 12 });
+  scene.add(key, key.target);
+
+  const f = (n) => n.toFixed(4);
+  const vec = (a) => `vec3(${a.map(f).join(', ')})`;
+  const occ = buildOcclusion(model, bounds);
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  const shadow = bakeShadow(renderer, model, bounds, keyDir);
+  const setting = buildSetting(assets, { envMap: probe, aniso: maxAniso, shadow });
+  const env = {
+    uniforms: { uOcclusion: { value: 1 }, tOcc: { value: occ.texture }, ...setting.counter },
+    chunk: `uniform float uOcclusion; uniform highp sampler3D tOcc; uniform sampler2D tShadow, tStone; uniform vec4 uShadowRect, uCounter;\n` + THREE.ShaderChunk.envmap_physical_pars_fragment
+      .replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI * envMapColor.rgb * envMapIntensity * 1.15;')
+      .replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
+        `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
+        vec3 wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
+        // March the occupancy grid to find where the body blocks its own reflections.
+        float blocked = 0.0, tone = 0.0;
+        if ( uOcclusion > 0.0 ) {
+          const float CELL = ${occ.cell.toFixed(5)};
+          vec3 o = wp + transformDirectionByInverseViewMatrix( normal, viewMatrix ) * CELL * 2.5 - ${vec(occ.origin.toArray())};
+          float t = CELL * 0.5;
+          for ( int i = 0; i < 20; i ++ ) {
+            vec3 q = ( o + reflectVec * t ) / ${vec(occ.extent.toArray())};
+            if ( any( lessThan( q, vec3( 0.0 ) ) ) || any( greaterThan( q, vec3( 1.0 ) ) ) ) break;
+            float lod = clamp( log2( t / CELL * ( 0.15 + roughness * 1.5 ) ), 1.0, 3.5 );
+            vec2 s = textureLod( tOcc, q, lod ).rg;
+            float b = smoothstep( 0.1, 1.0, s.r * ( 1.0 + lod * 1.3 ) );
+            if ( b > blocked ) { blocked = b; tone = s.g / max( s.r, 1e-3 ); }
+            if ( blocked > 0.98 ) break;
+            t += max( CELL * 0.8, t * 0.2 );
+          }
+        }
+        // Downward rays that land on the countertop pick up the stone, mixed with the room its polish mirrors.
+        vec3 stone = vec3( 0.0 );
+        float onCounter = 0.0;
+        if ( uOcclusion > 0.0 && reflectVec.y < 0.0 && wp.y > 0.0 ) {
+          float d = wp.y / max( -reflectVec.y, 1e-3 );
+          vec2 h = wp.xz + reflectVec.xz * d;
+          vec2 edge = min( h - uCounter.xy, uCounter.zw - h );
+          float soft = 0.01 + d * ( 0.1 + roughness * 0.6 );
+          onCounter = 0.65 * smoothstep( -soft, soft, min( edge.x, edge.y ) );
+          vec2 sh = textureLod( tShadow, ( h - uShadowRect.xy ) * uShadowRect.zw, 0.0 ).rg;
+          vec3 albedo = textureLod( tStone, h / 1.5, 3.0 + log2( 1.0 + d * roughness * 400.0 ) ).rgb;
+          stone = mix( vec3( dot( albedo, vec3( 0.33 ) ) ), albedo, 0.6 ) * 1.8 * ${SHADOW};
+        }
+        // A nearby proxy sphere gives flat panels some parallax.
+        vec3 rel = wp - ${vec(center.toArray())};
+        reflectVec = normalize( reflectVec * ${f(radius * 1.6)} + rel * min( 1.0, ${f(radius)} / max( length( rel ), 1e-4 ) ) );`)
+      .replace('return envMapColor.rgb * envMapIntensity;', `
+        // shortcut: blocked rays bounce upward off an assumed horizontal surface, trace a real second bounce if recesses look flat.
+        vec3 bounce = textureLod( envMap, normalize( vec3( reflectVec.x, abs( reflectVec.y ) + 0.25, reflectVec.z ) ), roughnessToMip( max( roughness, 0.4 ) ) ).rgb;
+        return mix( mix( envMapColor.rgb * envMapIntensity, stone, onCounter ), bounce * tone * 0.9 * envMapIntensity, blocked * 0.8 );`),
+  };
+  const finished = new Map();
+  let glazed = false;
+  model.traverse((o) => { if (o.isMesh) glazed ||= [o.material].flat().some((m) => m.name.startsWith('glass')); });
+  const finish = (src, hasUv) => {
+    if (!finished.has(src)) {
+      const m = finishMaterial(src, hasUv, glazed);
+      for (const v of Object.values(m)) if (v?.isTexture) v.anisotropy = maxAniso;
+      if (m.isMeshStandardMaterial) Object.assign(m, { envMap: probe, envMapIntensity: ENV_PEAK });
+      finished.set(src, m);
+    }
+    return finished.get(src);
+  };
+
   // Components
   const byId = new Map(manifest.map((c) => [c.id, c]));
   const components = new Map();
   const pickable = [];
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
   (function walk(node, owner) {
     const isGltfNode = gltf.parser.associations.get(node)?.nodes !== undefined;
     const name = node.userData.name ?? node.name;
@@ -173,15 +233,12 @@ export async function createViewer(container, { modelUrl, components: manifest }
       if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
       const crosses = hasBelow && meshBox.setFromObject(node).min.y < belowY;
       const mats = [node.material].flat().map((src) => {
-        for (const v of Object.values(src)) if (v?.isTexture) v.anisotropy = maxAniso;
-        if (!owner && !crosses) return src;
-        const m = src.clone();
+        const m = finish(src, !!node.geometry.attributes.uv).clone();
         m.forceSinglePass = true;
         if (crosses) Object.assign(m, { clippingPlanes: [clip], clipShadows: true });
-        if (!owner) return m;
-        return { m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, u: patchMaterial(m) };
+        return { m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, u: patchMaterial(m, env) };
       });
-      if (owner || crosses) node.material = Array.isArray(node.material) ? mats.map((x) => x.m ?? x) : mats[0].m ?? mats[0];
+      node.material = Array.isArray(node.material) ? mats.map((x) => x.m) : mats[0].m;
       if (owner) {
         node.userData.component = owner.data.id;
         owner.meshes.push({ node, mats });
@@ -193,85 +250,39 @@ export async function createViewer(container, { modelUrl, components: manifest }
   })(model, null);
   for (const c of manifest) if (!components.has(c.id)) console.warn(`Component "${c.id}" is in the manifest but not in the model`);
 
-  // Scene and lighting
-  // Project reflections onto a nearby sphere so flat steel panels pick up gradients like in a real studio.
-  const f = (n) => n.toFixed(4);
-  THREE.ShaderChunk.envmap_physical_pars_fragment = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
-    'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
-    `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
-    vec3 rel = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz - vec3( ${f(center.x)}, ${f(center.y)}, ${f(center.z)} );
-    reflectVec = normalize( reflectVec * ${f(radius * 2.2)} + rel * min( 1.0, ${f(radius)} / max( length( rel ), 1e-4 ) ) );`,
-  );
-  const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
-  pmrem.dispose();
-  scene.background = radialTexture('#a39c94', '#4f4a46', 512);
   scene.add(model);
-
-  const key = new THREE.DirectionalLight(0xfff6ec, 1.2);
-  key.position.copy(center).add(new THREE.Vector3(-0.8, 3.5, 1.0).multiplyScalar(radius));
-  key.target.position.copy(center);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.radius = 10;
-  key.shadow.blurSamples = 16;
-  key.shadow.bias = -0.0005;
-  key.shadow.normalBias = radius * 0.004;
-  key.shadow.intensity = 0.8;
-  Object.assign(key.shadow.camera, { left: -radius * 1.6, right: radius * 1.6, top: radius * 1.6, bottom: -radius * 1.6, near: radius * 0.5, far: radius * 8 });
-  scene.add(key, key.target);
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(radius * 20, radius * 20), new THREE.ShadowMaterial({ opacity: 0.35, depthWrite: false }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  const contact = new THREE.Mesh(
-    new THREE.PlaneGeometry(size.x * 1.7, size.z * 1.7),
-    new THREE.MeshBasicMaterial({ map: radialTexture('rgba(0,0,0,0.75)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }),
-  );
-  contact.rotation.x = -Math.PI / 2;
-  contact.position.set(center.x, radius * 0.001, center.z);
-  contact.userData.noAO = true;
+  shadow.update();
+  scene.add(setting.group);
   // Marks the counter plane while parts below it are shown.
   const grid = new THREE.GridHelper(radius * 3, 12, 0xffffff, 0xffffff);
   grid.position.set(center.x, 0, center.z);
   Object.assign(grid.material, { transparent: true, opacity: 0, depthWrite: false });
-  scene.add(floor, contact, grid);
+  scene.add(grid);
 
   const flows = new THREE.Group();
-  flows.userData.noAO = true;
   scene.add(flows);
 
   // Camera and controls
-  const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, radius * 0.02, radius * 40);
+  const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, radius * 0.03, Math.max(radius * 40, 30));
   const controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: radius * 0.1, maxDistance: radius * 9, maxPolarAngle: Math.PI * 0.52, maxTargetRadius: radius * 1.2 });
   controls.cursor.copy(center);
 
-  // Post-processing
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new RenderPass(scene, camera));
-  const ao = new GTAOPass(scene, camera, 1, 1);
-  ao.updateGtaoMaterial({ radius: radius * 0.18, distanceExponent: 1.5, thickness: radius * 0.3, scale: 1.2, samples: 16 });
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-  ao.setSceneClipBox(full.clone().expandByScalar(radius * 0.3));
-  if (hasBelow) ao.normalMaterial.clippingPlanes = [clip];
-  ao._overrideVisibility = function () {
-    scene.traverseVisible((o) => {
-      if (o.userData.noAO || o.isPoints || o.isLine) { o.visible = false; this._visibilityCache.push(o); }
-    });
-  };
-  composer.addPass(ao);
-  composer.addPass(new OutputPass());
-
+  const post = createPipeline(renderer, scene, camera, { aoRadius: radius * 0.15, aoBox: full.clone().expandByScalar(radius * 0.4) });
   let inset = { left: 0, right: 0, top: 0, bottom: 0 };
+  let needsRender = true;
+  let scale = 1; // fraction of full resolution, lowered while motion is too slow
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
+    // About 4 megapixels at most.
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(4.2e6 / (w * h))) * scale);
     renderer.setSize(w, h);
-    composer.setSize(w, h);
+    const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+    post.setSize(buf.x, buf.y);
     camera.aspect = w / h;
     // Shift the projection so the model sits centered in the area the panels leave free.
     camera.setViewOffset(w, h, (inset.right - inset.left) / 2, (inset.bottom - inset.top) / 2, w, h);
+    needsRender = true;
   }
   resize();
   addEventListener('resize', resize);
@@ -282,10 +293,19 @@ export async function createViewer(container, { modelUrl, components: manifest }
     return halfTan * Math.max(0.3, Math.min(h - inset.top - inset.bottom, w - inset.left - inset.right) / h);
   }
 
-  function frame(box, margin = 0.95, dir = HOME_DIR) {
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const dist = Math.max(sphere.radius, radius * 0.45) / Math.sin(Math.atan(freeHalfTan())) * margin;
-    return { position: sphere.center.clone().addScaledVector(dir, dist), target: sphere.center };
+  function frame(box, margin = 1.25, dir = HOME_DIR) {
+    const target = box.getCenter(new THREE.Vector3());
+    const w = container.clientWidth, h = container.clientHeight;
+    const tanY = halfTan * Math.max(0.3, (h - inset.top - inset.bottom) / h);
+    const tanX = halfTan * Math.max(0.3 * w / h, (w - inset.left - inset.right) / h);
+    const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right);
+    // Closest distance at which every corner of the box fits the free area.
+    let dist = (radius * 0.45) / Math.sin(Math.atan(freeHalfTan()));
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
+      dist = Math.max(dist, p.dot(dir) + margin * Math.max(Math.abs(p.dot(right)) / tanX, Math.abs(p.dot(up)) / tanY));
+    }
+    return { position: target.clone().addScaledVector(dir, dist), target };
   }
 
   let tween = null;
@@ -305,16 +325,16 @@ export async function createViewer(container, { modelUrl, components: manifest }
   controls.addEventListener('start', () => { tween = null; });
 
   // Whether `outer` wraps around `inner`, like a boiler around its heating element.
-  const probe = new THREE.Raycaster();
+  const feeler = new THREE.Raycaster();
   const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(v3);
   const volume = (b) => { const d = b.getSize(new THREE.Vector3()).max(new THREE.Vector3().setScalar(radius * 0.01)); return d.x * d.y * d.z; };
   function surrounds(outer, p) {
     const meshes = outer.meshes.map((x) => x.node);
-    const reach = (probe.far = outer.box.getSize(new THREE.Vector3()).length());
+    const reach = (feeler.far = outer.box.getSize(new THREE.Vector3()).length());
     // Cast inward so single-sided shells are hit too.
     return axes.filter((d) => {
-      probe.set(p.clone().addScaledVector(d, reach), d.clone().negate());
-      return probe.intersectObjects(meshes, false).length > 0;
+      feeler.set(p.clone().addScaledVector(d, reach), d.clone().negate());
+      return feeler.intersectObjects(meshes, false).length > 0;
     }).length >= 5;
   }
   function encloses(outer, inner) {
@@ -332,10 +352,11 @@ export async function createViewer(container, { modelUrl, components: manifest }
   }
 
   // Visibility and highlighting
-  const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), below: false, stepBelow: false };
+  const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), below: false, stepBelow: false, inspect: false };
   let selected = null;
   let reveal = 0;
   function apply() {
+    needsRender = true;
     for (const [id, c] of components) {
       const lit = state.highlight.has(id);
       c.to.opacity = lit || state.isVisible(c.data) ? 1 : 0;
@@ -350,7 +371,6 @@ export async function createViewer(container, { modelUrl, components: manifest }
     for (const { node, mats } of meshes) {
       node.visible = cur.opacity > 0.01;
       node.castShadow = solid > 0.5;
-      node.userData.noAO = solid < 0.5 || mats.every((x) => x.transparent || x.m.transmission > 0);
       for (const { m, u, ...base } of mats) {
         const transparent = base.transparent || solid < 1;
         if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
@@ -404,12 +424,22 @@ export async function createViewer(container, { modelUrl, components: manifest }
     onSelect(id ? components.get(id).data : null);
   }
 
+  // The café only frames the assembled machine; inspection happens against a plain backdrop.
+  function showSetting(on) {
+    setting.group.visible = on;
+    scene.background = on ? null : studio;
+    post.uniforms.uAperture.value = on ? 2.4 : 0;
+  }
+  showSetting(true);
+
   // Loop
   const timer = new THREE.Timer();
   const sph = new THREE.Spherical();
+  const lastView = new THREE.Matrix4();
+  let shadowDirty = true, castersDirty = false, slow = 0, still = 0, motionScale = 1, rendered = false;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
-    const dt = Math.min(timer.getDelta(), 0.5);
+    const raw = timer.getDelta(), dt = Math.min(raw, 0.5);
     const t = timer.getElapsed();
     if (tween) {
       tween.t = Math.min(1, tween.t + dt / 1.3);
@@ -420,39 +450,62 @@ export async function createViewer(container, { modelUrl, components: manifest }
       if (tween.t === 1) tween = null;
     }
     controls.update();
+    camera.updateMatrixWorld();
+    let busy = !lastView.equals(camera.matrixWorld), settling = false;
+    lastView.copy(camera.matrixWorld);
 
     const k = reducedMotion ? 1 : 1 - Math.exp(-dt * 7);
     const pulse = 0.85 + 0.15 * Math.sin(t * 3);
     for (const c of components.values()) {
       let dirty = !c.painted || c.cur.glow > 0;
-      if (!c.painted) renderer.shadowMap.needsUpdate = true;
       for (const key in c.to) {
         const d = c.to[key] - c.cur[key];
         if (d === 0) continue;
-        renderer.shadowMap.needsUpdate = true;
         c.cur[key] = Math.abs(d) < 0.005 ? c.to[key] : c.cur[key] + d * k;
-        dirty = true;
+        dirty = settling = shadowDirty = true;
+        if (key === 'opacity') castersDirty = true;
       }
-      if (dirty) paint(c, pulse);
+      if (dirty) { paint(c, pulse); busy = true; }
       c.painted = true;
     }
     const revealTo = state.below ? 1 : 0;
     if (reveal !== revealTo) {
       reveal = Math.abs(revealTo - reveal) < 0.005 ? revealTo : reveal + (revealTo - reveal) * k;
-      renderer.shadowMap.needsUpdate = true;
+      settling = shadowDirty = busy = true;
+    }
+    busy ||= flows.children.length > 0;
+
+    // Trade resolution for frame rate while things move; sharpen again at rest.
+    if (busy) {
+      still = 0;
+      if (rendered) slow = raw > 1 / 40 ? slow + 1 : Math.max(0, slow - 0.5);
+      if (slow > 30 && motionScale > 0.6) { motionScale = Math.max(0.6, motionScale * 0.8); slow = 0; }
+    } else still += raw;
+    const want = busy || still < 0.3 ? motionScale : 1;
+    if (want !== scale && !post.fading) { scale = want; resize(); }
+    rendered = busy || needsRender || post.fading;
+    if (!rendered) return;
+    needsRender = false;
+
+    // Shadows of a dense model are costly, so refresh them when a transition ends.
+    if (!settling) {
+      if (shadowDirty) renderer.shadowMap.needsUpdate = true;
+      if (castersDirty && !state.inspect) { shadow.update(); castersDirty = false; }
+      shadowDirty = false;
     }
     clip.constant = radius * 0.002 - reveal * full.min.y * 1.05;
     focusDist.value = camera.position.distanceTo(controls.target);
-    floor.material.opacity += ((state.highlight.size ? 0 : 0.35) * (1 - reveal) - floor.material.opacity) * k;
-    floor.userData.noAO = reveal > 0.5;
     grid.visible = reveal > 0.01;
     grid.material.opacity = 0.12 * reveal;
-    contact.material.opacity += ((state.highlight.size ? 0.3 : 1) * (1 - reveal) - contact.material.opacity) * k;
+    // Keep the whole body sharp from afar and narrow the focus for close-ups.
+    const depthOfFocus = Math.min(radius * 0.65, focusDist.value * 0.4);
+    post.uniforms.uFocus.value.set(Math.max(focusDist.value - depthOfFocus, 0.01), focusDist.value + depthOfFocus);
+    setting.update(camera.position);
     for (const { material: { uniforms } } of flows.children) {
       uniforms.uTime.value = t;
       uniforms.uReveal.value = reducedMotion ? 1 : Math.min(1, uniforms.uReveal.value + dt / 1.2);
     }
-    composer.render(dt);
+    post.render();
   });
 
   function shotFor(step) {
@@ -495,11 +548,19 @@ export async function createViewer(container, { modelUrl, components: manifest }
       }
       state.isVisible = isVisible;
       setBelow(step ? state.stepBelow : below);
+      const inspect = below || state.below || state.highlight.size > 0 || flows.children.length > 0 || (step && shotFor(step).position.y < 0);
+      if (!!inspect !== state.inspect) {
+        state.inspect = !!inspect;
+        post.crossfade(reducedMotion ? 0 : 0.5);
+        showSetting(!state.inspect);
+      }
       apply();
+      // The occupancy grid only describes the complete model on the counter.
+      env.uniforms.uOcclusion.value = !state.inspect && [...components.values()].every((c) => c.to.opacity || c.box.max.y < 0) ? 1 : 0;
     },
     hasBelow,
     home(instant) { flyTo(frame(bounds), instant); },
-    showAll() { flyTo(frame(full, 1.15)); },
+    showAll() { flyTo(frame(full, 1.3)); },
     focus(step) { flyTo(shotFor(step)); },
   };
 }

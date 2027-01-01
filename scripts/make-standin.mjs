@@ -11,7 +11,7 @@ globalThis.FileReader = class {
   }
 };
 
-const layout = JSON.parse(readFileSync(process.argv[2] ?? '/cursor/stores/bc-aa5cb0e4-e9bd-47ba-ad26-45649010bf2c/internal/linea/layout.json', 'utf8'));
+const layout = JSON.parse(readFileSync(process.argv[2] ?? '/cursor/stores/bc-aa5cb0e4-e9bd-47ba-ad26-45649010bf2c/internal/linea/layout-v2.json', 'utf8'));
 
 const extra = {
   hose_clear: { transparent: true, opacity: 0.5 },
@@ -62,13 +62,13 @@ const shapes = {
   coffee_boiler: () => [vessel(50, 470, 3, 0, 211, 6)],
   coffee_insulation: () => [sleeve(58, 440, 8, 0, 211, 6)],
   coffee_element: () => [cyl('x', 21, 24, -245, 200, 6, 21, 6), loop(-235, 195, 200, 6, 12)],
-  coffee_probe: () => [cyl('z', 3, 100, 0, 211, 26), cyl('z', 12, 12, 0, 211, 62, 12, 6)],
+  coffee_probe: () => [cyl('z', 3, 42, 25, 225, 55), cyl('z', 12, 12, 25, 225, 66, 12, 6)],
   steam_boiler: () => [vessel(75, 444, 2.5, 0, 245, -148)],
   steam_insulation: () => [sleeve(88, 420, 13, 0, 245, -148)],
   steam_element: () => [cyl('x', 21, 24, -232, 205, -148, 21, 6), loop(-222, 172, 198, -148, 14), loop(-222, 150, 212, -148, 10)],
-  level_probe: () => [cyl('y', 2.5, 120, -110, 295, -148), cyl('y', 10, 14, -110, 330, -148, 10, 6)],
-  low_level_probe: () => [cyl('y', 2.5, 130, -80, 290, -148), cyl('y', 10, 14, -80, 330, -148, 10, 6)],
-  steam_probe: () => [cyl('y', 3, 76, 153, 311, -148), cyl('y', 10, 12, 153, 326, -148, 10, 6)],
+  level_probe: () => [cyl('y', 2.5, 120, -60, 295, -148), cyl('y', 10, 14, -60, 330, -148, 10, 6)],
+  low_level_probe: () => [cyl('y', 2.5, 130, -14, 290, -148), cyl('y', 10, 14, -14, 330, -148, 10, 6)],
+  steam_probe: () => [cyl('y', 3, 76, 101, 296, -103), cyl('y', 10, 12, 101, 311, -103, 10, 6)],
   group: (c, s) => {
     const x = s * 120;
     return [
@@ -95,7 +95,7 @@ const shapes = {
   barista_lights: () => [-180, -60, 60, 180].map((x) => cyl('y', 12, 8, x, 298, 205)),
   steam_valve: (c, s) => [cyl('z', 15, 65, s * 278, 354, 182), cyl('z', 5, 30, s * 278, 354, 225), cyl('y', 10, 56, s * 281, 326, 194)],
   hot_water_spout: () => [cyl('y', 5, 30, 218, 283, 172), cyl('y', 12, 27, 218, 256, 172, 8)],
-  safety_valve: () => [cyl('y', 25, 72, 0, 356, -140)],
+  safety_valve: () => [cyl('y', 25, 72, 48, 356, -140)],
 };
 
 function generic({ min, max }) {

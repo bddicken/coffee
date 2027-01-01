@@ -25,6 +25,25 @@ glTF binary in meters, Y-up, front facing +Z, origin at floor center. Each compo
 
 The floor sits at y = 0 and the default view frames only what is above it. Geometry below y = 0, such as an under-counter pump, is hidden in the exterior view. It appears when the shell is stripped and in walkthrough steps whose components, flows or camera target reach below the floor.
 
+### Materials
+
+glTF PBR materials load as authored, including `KHR_materials_clearcoat`, `anisotropy`, `transmission` and `emissive_strength`. `src/materials.js` adjusts them by shared material name. It adds horizontal brushed anisotropy to `stainless_brushed` and clearcoat to `gauge_face`, `logo_red`, `label_plate`, `plastic_black` and `pcb_green` when the file has none, and boosts the emission of `display_red` and `led_white` so they glow. Materials with a constant alpha below 1, such as `glass_clear`, keep full-strength reflections, and models with a `glass*` material skip the clearcoat on `gauge_face`.
+
+## Setting and rendering
+
+The exterior view places the model on a café counter whose top is at y = 0, spanning x -1.9 to 3.0 and z -0.4 to 0.6. The café gives way to a plain backdrop when the shell is stripped and in walkthrough steps that highlight components, show flows or go below the counter.
+
+`public/setting/` holds the café with lighting baked in Cycles and the graded environment map that lights the model. In the exterior view, the model also reflects the countertop, and a coarse occupancy grid built at load (`src/occlusion.js`) lets the body block its own reflections. To rebuild it (needs Blender 5.2 and Python with numpy and Pillow):
+
+```sh
+python3 scripts/setting/fetch.py
+python3 scripts/setting/textures.py
+blender -b --python scripts/setting/cafe.py -- bake   # or `-- preview`
+python3 scripts/setting/env.py
+```
+
+Sources are CC0: Poly Haven (`epping_forest_01`, `poly_haven_studio`, `walnut_veneer`, `oak_veneer_01`, `plastered_wall_03`, `terrazzo_tiles`, `rough_linen`, `pachira_aquatica_01`, `potted_plant_04`, `ceramic_vase_02`, `modern_arm_chair_01`) and ambientCG (`Marble014`).
+
 ## `manifest.json`
 
 ```json

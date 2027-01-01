@@ -235,7 +235,7 @@
    "subassembly": "exterior",
    "layer": "exterior",
    "system": "brew",
-   "description": "White dual-scale gauge: steam pressure 0-3 bar on the upper scale, brew pressure 0-18 bar on the lower.",
+   "description": "White dual-scale gauge: brew pressure 0-18 bar on the upper scale, steam pressure 0-3 bar on the lower.",
    "confidence": "M",
    "part_numbers": "E.3.029, F.1.214, F.3.152, C.1.613"
   },
@@ -257,7 +257,7 @@
    "system": "structure",
    "description": "Black painted steel base that carries the machine.",
    "confidence": "M",
-   "part_numbers": ""
+   "part_numbers": "C.1.594.2"
   },
   {
    "id": "upper_frame",
@@ -275,9 +275,9 @@
    "subassembly": "chassis",
    "layer": "chassis",
    "system": "structure",
-   "description": "Two flat steel arms projecting forward to carry the front base.",
-   "confidence": "I",
-   "part_numbers": ""
+   "description": "Two black L-shaped steel brackets projecting forward to carry the front base.",
+   "confidence": "D/I",
+   "part_numbers": "C.1.604"
   },
   {
    "id": "feet",
@@ -345,9 +345,9 @@
    "subassembly": "chassis",
    "layer": "chassis",
    "system": "drain",
-   "description": "Black collector under the drip tray that gathers tray water, group exhaust and expansion water.",
+   "description": "Black collector under the drip tray that gathers tray water, group exhaust, expansion water and the steam vents.",
    "confidence": "D/I",
-   "part_numbers": "F.1.210, L037/3R, L037/3.01"
+   "part_numbers": "F.1.210, L037/3R, L037/3.01, L100/1A"
   },
   {
    "id": "drain_hose",
@@ -355,7 +355,7 @@
    "subassembly": "chassis",
    "layer": "chassis",
    "system": "drain",
-   "description": "Clear reinforced hose carrying waste water to the building drain.",
+   "description": "Clear hose with a yellow spiral reinforcement carrying waste water to the building drain.",
    "confidence": "D/I",
    "part_numbers": "L308, L312"
   },
@@ -375,7 +375,7 @@
    "subassembly": "boilers",
    "layer": "insulation",
    "system": "brew",
-   "description": "Foam jacket and end caps that reduce heat loss, held by black straps.",
+   "description": "Silver foil-faced jacket and end caps that reduce heat loss, held by black cable ties.",
    "confidence": "D/I",
    "part_numbers": "F.7.004, F.7.029.SX, F.7.029.DX, A.5.016.01"
   },
@@ -565,7 +565,7 @@
    "subassembly": "boilers",
    "layer": "insulation",
    "system": "steam",
-   "description": "15 mm insulating jacket with end caps and black straps.",
+   "description": "15 mm silver foil-faced jacket with end caps and black cable ties.",
    "confidence": "D/I",
    "part_numbers": "F.7.006, F.7.027, A.5.016.01"
   },
@@ -617,7 +617,7 @@
    "system": "electrical",
    "description": "Manual-reset cutout that stops heating above 130 °C.",
    "confidence": "D/I",
-   "part_numbers": "L276/B"
+   "part_numbers": "L276/B, L276.01S"
   },
   {
    "id": "dip_tube",
@@ -626,8 +626,8 @@
    "layer": "internal",
    "system": "water",
    "description": "Internal tube that draws hot water from below the surface.",
-   "confidence": "L",
-   "part_numbers": "TL07/G.03 (legacy number)"
+   "confidence": "D/I",
+   "part_numbers": "TL07/G.03"
   },
   {
    "id": "steam_valve_left",
@@ -836,7 +836,7 @@
    "layer": "internal",
    "system": "water",
    "description": "Stainless bulkhead nipple where water enters the machine.",
-   "confidence": "D",
+   "confidence": "D/I",
    "part_numbers": "A.5.020, L183/1.01"
   },
   {
@@ -895,7 +895,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "Short curved line into the top rear of the coffee boiler.",
+   "description": "Short curved line into the top of the coffee boiler.",
    "confidence": "D/I",
    "part_numbers": "TL06"
   },
@@ -927,7 +927,7 @@
    "system": "brew",
    "description": "Capillary line that shows coffee boiler pressure on the gauge.",
    "confidence": "D/I",
-   "part_numbers": "TU1/234"
+   "part_numbers": "TL11/234"
   },
   {
    "id": "line_autofill_in",
@@ -1185,9 +1185,19 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "steam",
-   "description": "Silicone hose that leads vented steam down and away.",
+   "description": "Silicone hose that leads vented steam down to the drain box.",
    "confidence": "D/I",
    "part_numbers": "T.4.002, A.2.122"
+  },
+  {
+   "id": "line_anti_suction",
+   "label": "Anti-suction vent hose",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "drain",
+   "description": "Clear hose that carries condensate from both anti-suction valves to the drain box.",
+   "confidence": "D/I",
+   "part_numbers": "A.7.001.01, L338/L100.01"
   },
   {
    "id": "vacuum_breaker",
@@ -1245,7 +1255,7 @@
    "subassembly": "electrical",
    "layer": "chassis",
    "system": "electrical",
-   "description": "Steel enclosure under the drip tray that protects the control electronics.",
+   "description": "Steel enclosure inside the base, behind the drip tray, that protects the control electronics.",
    "confidence": "D/I",
    "part_numbers": ""
   },
@@ -1316,7 +1326,7 @@
    "layer": "internal",
    "system": "electrical",
    "description": "Distributes mains power inside the machine.",
-   "confidence": "L",
+   "confidence": "I",
    "part_numbers": ""
   },
   {
@@ -1337,7 +1347,7 @@
    "system": "electrical",
    "description": "Four small LED spots under the control box that light the cups.",
    "confidence": "D/I",
-   "part_numbers": "E.1.079, 1032"
+   "part_numbers": "E.1.079, C.1.596, 1032"
   },
   {
    "id": "light_supply",
