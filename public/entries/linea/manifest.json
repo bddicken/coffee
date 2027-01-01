@@ -1,0 +1,271 @@
+{
+  "layers": [
+    {
+      "id": "shell",
+      "label": "Body panels",
+      "shell": true
+    },
+    {
+      "id": "fittings",
+      "label": "Groups & fittings"
+    },
+    {
+      "id": "frame",
+      "label": "Frame"
+    },
+    {
+      "id": "internals",
+      "label": "Internals"
+    }
+  ],
+  "components": [
+    {
+      "id": "side_panels",
+      "label": "Side panels",
+      "subassembly": "Bodywork",
+      "layer": "shell",
+      "system": "body",
+      "description": "Brushed stainless panels that enclose the boilers and plumbing."
+    },
+    {
+      "id": "front_panel",
+      "label": "Front panel",
+      "subassembly": "Bodywork",
+      "layer": "shell",
+      "system": "body",
+      "description": "Polished splash panel behind the group heads and the fascia above them."
+    },
+    {
+      "id": "rear_panel",
+      "label": "Rear panel",
+      "subassembly": "Bodywork",
+      "layer": "shell",
+      "system": "body",
+      "description": "Rear access panel for servicing the boilers and pump."
+    },
+    {
+      "id": "cup_tray",
+      "label": "Cup warmer",
+      "subassembly": "Bodywork",
+      "layer": "shell",
+      "system": "body",
+      "description": "Perforated top tray that uses rising boiler heat to warm cups, ringed by a guard rail."
+    },
+    {
+      "id": "drip_tray",
+      "label": "Drip tray",
+      "subassembly": "Bodywork",
+      "layer": "fittings",
+      "system": "body",
+      "description": "Catches spent water and drips and routes them to the drain."
+    },
+    {
+      "id": "frame",
+      "label": "Chassis",
+      "subassembly": "Chassis",
+      "layer": "frame",
+      "system": "body",
+      "description": "Welded steel frame that carries the weight of both boilers."
+    },
+    {
+      "id": "feet",
+      "label": "Feet",
+      "subassembly": "Chassis",
+      "layer": "frame",
+      "system": "body",
+      "description": "Adjustable feet that level the machine on the counter."
+    },
+    {
+      "id": "group_left",
+      "label": "Left group head",
+      "subassembly": "Group head",
+      "layer": "fittings",
+      "system": "brew",
+      "description": "Saturated group welded directly to the coffee boiler, so brew water and group stay at the same temperature."
+    },
+    {
+      "id": "portafilter_left",
+      "label": "Left portafilter",
+      "subassembly": "Group head",
+      "layer": "fittings",
+      "system": "brew",
+      "description": "Holds the basket of ground coffee and locks into the group head."
+    },
+    {
+      "id": "keypad_left",
+      "label": "Left keypad",
+      "subassembly": "Controls",
+      "layer": "fittings",
+      "system": "controls",
+      "description": "Programmable dose buttons that open the group solenoid valve."
+    },
+    {
+      "id": "group_right",
+      "label": "Right group head",
+      "subassembly": "Group head",
+      "layer": "fittings",
+      "system": "brew",
+      "description": "Saturated group welded directly to the coffee boiler, so brew water and group stay at the same temperature."
+    },
+    {
+      "id": "portafilter_right",
+      "label": "Right portafilter",
+      "subassembly": "Group head",
+      "layer": "fittings",
+      "system": "brew",
+      "description": "Holds the basket of ground coffee and locks into the group head."
+    },
+    {
+      "id": "keypad_right",
+      "label": "Right keypad",
+      "subassembly": "Controls",
+      "layer": "fittings",
+      "system": "controls",
+      "description": "Programmable dose buttons that open the group solenoid valve."
+    },
+    {
+      "id": "cup",
+      "label": "Espresso cup",
+      "subassembly": "Service",
+      "layer": "fittings",
+      "system": "brew",
+      "description": "A preheated ceramic cup keeps the shot hot."
+    },
+    {
+      "id": "steam_wand_left",
+      "label": "Left steam wand",
+      "subassembly": "Steam",
+      "layer": "fittings",
+      "system": "steam",
+      "description": "Articulated wand that injects dry steam into milk to heat and texture it."
+    },
+    {
+      "id": "steam_wand_right",
+      "label": "Right steam wand",
+      "subassembly": "Steam",
+      "layer": "fittings",
+      "system": "steam",
+      "description": "Articulated wand that injects dry steam into milk to heat and texture it."
+    },
+    {
+      "id": "gauge",
+      "label": "Pressure gauge",
+      "subassembly": "Controls",
+      "layer": "fittings",
+      "system": "controls",
+      "description": "Dual gauge showing brew pressure and steam boiler pressure."
+    },
+    {
+      "id": "steam_boiler",
+      "label": "Steam boiler",
+      "subassembly": "Steam boiler",
+      "layer": "internals",
+      "system": "steam",
+      "description": "Large insulated boiler that holds water and steam at about 1.5 bar and 127 °C."
+    },
+    {
+      "id": "steam_element",
+      "label": "Steam heating element",
+      "subassembly": "Steam boiler",
+      "layer": "internals",
+      "system": "heating",
+      "description": "Immersion element that keeps the steam boiler at pressure."
+    },
+    {
+      "id": "coffee_boiler",
+      "label": "Coffee boiler",
+      "subassembly": "Coffee boiler",
+      "layer": "internals",
+      "system": "brew",
+      "description": "Independent brew boiler held at about 93 °C, feeding both saturated groups."
+    },
+    {
+      "id": "coffee_element",
+      "label": "Coffee heating element",
+      "subassembly": "Coffee boiler",
+      "layer": "internals",
+      "system": "heating",
+      "description": "PID-controlled element that holds brew temperature within a fraction of a degree."
+    },
+    {
+      "id": "solenoid_left",
+      "label": "Left solenoid valve",
+      "subassembly": "Group head",
+      "layer": "internals",
+      "system": "brew",
+      "description": "Three-way valve that starts the shot and vents pressure when it ends."
+    },
+    {
+      "id": "solenoid_right",
+      "label": "Right solenoid valve",
+      "subassembly": "Group head",
+      "layer": "internals",
+      "system": "brew",
+      "description": "Three-way valve that starts the shot and vents pressure when it ends."
+    },
+    {
+      "id": "pump_motor",
+      "label": "Pump motor",
+      "subassembly": "Pump",
+      "layer": "internals",
+      "system": "water",
+      "description": "Electric motor that spins the rotary vane pump during brewing and autofill."
+    },
+    {
+      "id": "pump",
+      "label": "Rotary vane pump",
+      "subassembly": "Pump",
+      "layer": "internals",
+      "system": "water",
+      "description": "Raises mains water from about 3 bar to a steady 9 bar brewing pressure."
+    },
+    {
+      "id": "water_inlet",
+      "label": "Water inlet",
+      "subassembly": "Plumbing",
+      "layer": "internals",
+      "system": "water",
+      "description": "Brings filtered mains water into the machine."
+    },
+    {
+      "id": "brew_line",
+      "label": "Brew supply line",
+      "subassembly": "Plumbing",
+      "layer": "internals",
+      "system": "water",
+      "description": "Carries pressurized water from the pump through a preheating coil into the coffee boiler."
+    },
+    {
+      "id": "fill_line",
+      "label": "Autofill line",
+      "subassembly": "Plumbing",
+      "layer": "internals",
+      "system": "water",
+      "description": "Refills the steam boiler when its level probe senses low water."
+    },
+    {
+      "id": "steam_line",
+      "label": "Steam lines",
+      "subassembly": "Steam",
+      "layer": "internals",
+      "system": "steam",
+      "description": "Draw dry steam from the top of the boiler to each wand valve."
+    },
+    {
+      "id": "drain_line",
+      "label": "Drain manifold",
+      "subassembly": "Plumbing",
+      "layer": "internals",
+      "system": "water",
+      "description": "Collects water vented by the solenoid valves."
+    },
+    {
+      "id": "controller",
+      "label": "Control board",
+      "subassembly": "Electronics",
+      "layer": "internals",
+      "system": "controls",
+      "description": "Runs the PID temperature loops, dosing and boiler autofill."
+    }
+  ]
+}
