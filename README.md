@@ -122,9 +122,9 @@ Optional `key=value` attributes follow the type inside the parentheses, separate
 | `after` | Index, from 0, of an earlier `Flow` line in the same step. This flow starts when that one ends. Default: start with the step. |
 | `level` | For `fill`: `a-b` animates the fill fraction from `a` to `b` (0 to 1), and a single value holds it. Default: 1. |
 
-- `pipe`: fluid inside a tube, valve or passage. Points follow the centerline and `d` is the tube's outer diameter. A window cut into the `in` components shows the fluid. Without `in` it runs as a rivulet over an open surface, and a highlighted container around it turns translucent. Inside a filled vessel and other translucent parts it becomes a drifting current.
-- `stream`: liquid falling freely from an outlet of diameter `d` to the surface it lands on. Hot water gives off vapor.
-- `jet`: steam or spray leaving an outlet of diameter `d`. The plume widens and drifts on past the last point.
-- `spread`: fluid soaking through a disc of width `d`, from its entry face to its exit face. A `pipe` that follows it gathers from the whole disc.
+- `pipe`: fluid inside a tube, valve or passage. Points follow the centerline and `d` is the tube's outer diameter. A window cut into the `in` components shows the fluid, and they stay solid even around other highlighted parts. Without `in` it runs as a rivulet over an open surface, and a highlighted container around it turns translucent. Inside a filled vessel and other translucent parts it becomes a drifting current.
+- `stream`: liquid falling freely from an outlet of diameter `d` to the surface it lands on. The surface under it stays visible, and hot water gives off vapor.
+- `jet`: steam or spray leaving an outlet of diameter `d`. The plume billows out past the last point and spreads over any surface just below it.
+- `spread`: fluid soaking through a disc of width `d`, from its entry face to its exit face. A `pipe` that follows it gathers from the whole disc, and its carriers stay translucent above the spouts that feed a `stream`.
 - `fill`: the body of water in a horizontal cylinder of inner diameter `d`, between the two ends of its axis. The vessel in `in` turns translucent.
 - `heat`: the first id in `in` is the element, which glows along the extent the points mark. Further ids are vessels it warms, which turn translucent. A `fill` in those vessels warms up and boils.

@@ -21,7 +21,7 @@ export function schedule(flows, total = 3.2) {
     if (f.kind === 'fill') return f.level[0] === f.level[1] ? 0.6 : 2.4;
     if (f.kind === 'heat') return 2.2;
     if (f.kind === 'spread') return 0.9;
-    if (f.kind === 'jet') return 0.35;
+    if (f.kind === 'jet') return 0.9;
     const len = pathLength(f.points);
     return f.kind === 'stream' ? THREE.MathUtils.clamp(len * 5, 0.08, 0.6) : Math.max(0.15, len * 4);
   });
@@ -198,11 +198,18 @@ const STREAM = `void main() {
   float rim = 1.0 - face;
   vec3 col; float a;
   if (uMurk > 0.9) {
-    // Espresso: dark core with tiger stripes of crema.
-    float stripe = smoothstep(0.42, 0.68, fbm(vec3(fall * 0.25, vPath.yz * 2.6 + uSeed)));
-    col = mix(uBody, uColor * 0.75, stripe * 0.8) * (0.5 + 0.7 * max(dot(n, KEY), 0.0) + 0.3 * face);
-    col += spec * vec3(1.0, 0.85, 0.7) * 0.7;
-    a = edge;
+    // Espresso: a dark core marbled with streaks and bands of crema, lighter as it thins.
+    float slow = sqrt(s / 0.01 + 1.0) * 2.4 - uTime * 4.0;
+    float tw = slow * 0.9 + uSeed;
+    vec2 q = mat2(cos(tw), sin(tw), -sin(tw), cos(tw)) * vPath.yz;
+    float streak = fbm(vec3(slow * 0.8, q * 1.1 + uSeed));
+    float pulse = noise(vec3(slow * 1.1, uSeed, 1.0));
+    float crema = smoothstep(0.34, 0.78, streak * 0.62 + pulse * 0.42 + t * 0.1);
+    vec3 tone = mix(uBody * 2.0, uColor * 0.8, smoothstep(0.0, 0.7, crema));
+    tone = mix(tone, vec3(0.75, 0.42, 0.16), smoothstep(0.6, 1.0, crema) * 0.55 + rim * rim * 0.12);
+    col = tone * (0.55 + 0.6 * max(dot(n, KEY), 0.0) + 0.3 * face);
+    col += spec * vec3(1.0, 0.85, 0.7) * 0.6;
+    a = edge * mix(1.0, 0.85, t);
   } else {
     float glint = smoothstep(0.55, 0.8, fine) * 0.5 + smoothstep(0.5, 0.75, st) * 0.35;
     col = mix(uBody, uColor, 0.2) * (0.7 + 0.5 * st) + spec + glint * 0.6;
@@ -218,11 +225,20 @@ const SPLASH_V = `varying vec3 vV; varying vec3 vN; varying vec3 vPath; varying 
 const SPLASH = `void main() {
   if (uHead < uLen) discard;
   float r = length(vPath.xy);
-  float grow = smoothstep(0.0, 0.6, uHead - uLen);
-  float ring = 0.5 + 0.5 * sin(r * 16.0 - uTime * 14.0 + noise(vec3(vPath.xy * 3.0, uTime * 2.0)) * 3.0);
-  float a = (1.0 - smoothstep(0.2, 1.0, r)) * grow;
-  vec3 col = uMurk > 0.9 ? mix(uBody, uColor * 0.7, ring * 0.6) : mix(uBody, uColor, 0.3) * (0.6 + ring * 0.6);
-  gl_FragColor = over(col, a * (uMurk > 0.9 ? 0.8 : 0.15 + 0.35 * ring) * seen(uR * 1.5));
+  float grow = smoothstep(0.0, 1.2, uHead - uLen);
+  float wob = noise(vec3(vPath.xy * 2.5 + uSeed, uTime * 1.5));
+  float rr = r / (0.3 + 0.7 * grow) + (wob - 0.5) * 0.25;
+  float ring = 0.5 + 0.5 * sin(r * 16.0 - uTime * 14.0 + wob * 3.0);
+  if (uMurk > 0.9) {
+    // A small pool with a ring of crema.
+    float a = (1.0 - smoothstep(0.45, 0.85, rr)) * step(r, 1.0) * min(grow * 4.0, 1.0);
+    vec3 col = mix(uBody * 1.6, uColor * 0.7, smoothstep(0.3, 0.8, rr) * (0.5 + 0.4 * wob)) + ring * 0.03;
+    gl_FragColor = over(col, a * 0.92 * seen(uR * 1.5));
+    return;
+  }
+  float a = (1.0 - smoothstep(0.2, 1.0, r)) * min(grow * 2.0, 1.0);
+  vec3 col = mix(uBody, uColor, 0.3) * (0.6 + ring * 0.6);
+  gl_FragColor = over(col, a * (0.2 + 0.4 * ring) * seen(uR * 1.5));
 }`;
 
 // Plumes are ribbons that turn to face the camera.
@@ -253,6 +269,46 @@ void main() {
   d *= smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.3, reach - t + step(1.0, reach));
   d *= 1.0 - smoothstep(0.7, 1.0, abs(x));
   gl_FragColor = over(uBody * (0.75 + 0.4 * wisp), d * uDense * seen(vPath.z));
+}`;
+
+// Soft puffs of steam that travel along a jet and, on meeting a surface, roll outward across it.
+const PUFF_V = `
+  attribute vec4 aPuff;
+  uniform vec3 uA, uAxis, uDrift; uniform float uLen, uTime, uHead, uFloor, uWide;
+  varying vec3 vV; varying vec3 vN; varying vec3 vPath; varying vec3 vW;
+  void main() {
+    float age = fract(aPuff.x + uTime * (0.3 + 0.2 * aPuff.y));
+    float hit = uFloor > -1e8 ? max((uA.y - uFloor) / max(-uAxis.y, 0.2), 0.004) : uLen;
+    float total = hit + uWide;
+    float travel = total * (1.0 - pow(1.0 - age, 2.4));
+    float ang = aPuff.z * 6.2832;
+    vec3 out2 = normalize(vec3(uAxis.x, 0.0, uAxis.z) * 1.2 + uDrift * 1.1 + vec3(cos(ang), 0.0, sin(ang)) * 0.9 + 1e-4);
+    float roll = max(travel - hit, 0.0), k = roll / uWide;
+    float r = 0.002 + travel * 0.33 * (0.7 + 0.6 * aPuff.w);
+    vec3 c = uA + uAxis * min(travel, hit);
+    // Some puffs roll far out along the surface, others curl upward sooner.
+    float lift = aPuff.w * aPuff.w;
+    c += out2 * (roll * (1.1 - 0.6 * lift) + travel * 0.08);
+    c.y = max(c.y, uFloor + r * 0.45) + k * k * uWide * (0.15 + 0.9 * lift) + k * uWide * 0.1;
+    c += vec3(-out2.z, 0.0, out2.x) * sin(age * 6.0 + aPuff.w * 6.0) * r * 0.6;
+    float shown = smoothstep(0.0, 0.3, uHead / uLen * 1.3 - travel / total);
+    float a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.3, 1.0, age)) * shown;
+    vec4 mv = viewMatrix * vec4(c, 1.0);
+    float spin = aPuff.w * 6.28 + age * (aPuff.y - 0.5) * 4.0;
+    vec2 q = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * position.xy;
+    vW = c + (vec4(position.xy * r, 0.0, 0.0) * viewMatrix).xyz;
+    mv.xy += position.xy * r;
+    vPath = vec3(q, a); vN = vec3(aPuff.z * 10.0, r, age); vV = mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const PUFF = `uniform float uFloor, uDense;
+void main() {
+  float d = length(vPath.xy);
+  vec3 q = vec3(vPath.xy * 1.4 + vN.x, vN.x + vN.z * 2.0);
+  float wisp = fbm(q + fbm(q * 1.3) * 1.2);
+  float a = (1.0 - smoothstep(0.0, 1.0, d)) * smoothstep(0.28, 0.8, wisp + 0.3 * (1.0 - d) - 0.15 * vN.z);
+  a *= smoothstep(uFloor, uFloor + vN.y * 0.5, vW.y);
+  gl_FragColor = over(uBody * (0.65 + 0.6 * wisp), a * vPath.z * uDense * seen(vN.y));
 }`;
 
 const SPREAD = `uniform vec3 uA, uAxis;
@@ -395,8 +451,8 @@ function gather(spread, f, u, add) {
 }
 
 // Builds the animated fluids of one step. `meshesOf(id)` gives the meshes of a component, for glowing elements;
-// `isShell(id)` tells which parts are drawn see-through.
-export function buildFlows(flows, shared, meshesOf, isShell) {
+// `isShell(id)` tells which parts are drawn see-through, and `cutOf(id)` the height below which they stay solid.
+export function buildFlows(flows, shared, meshesOf, isShell, cutOf = () => -1e9) {
   const group = new THREE.Group();
   const times = schedule(flows);
   const clock = { uTime: { value: 0 }, uFade: { value: 1 } };
@@ -435,7 +491,15 @@ export function buildFlows(flows, shared, meshesOf, isShell) {
       const prev = flows[f.after];
       // Below a soaked disc the gathered drops stand in for the first stretch.
       const gathered = prev?.kind === 'spread' && gather(prev, f, u, add);
-      const { pts, len } = resample(gathered && f.points.length > 2 ? f.points.slice(1) : f.points, Math.max(R * 0.8, 0.002));
+      let path = gathered && f.points.length > 2 ? f.points.slice(1) : f.points;
+      // Fluid disappears into solid spouts.
+      const cut = Math.max(-1e9, ...f.in.map(cutOf));
+      if (cut > -1e8) {
+        if (path !== f.points) path = [v3(f.points[0]).lerp(v3(f.points[1]), 0.8).toArray(), ...path];
+        path = path.filter((p) => p[1] > cut);
+        if (path.length < 2) return;
+      }
+      const { pts, len } = resample(path, Math.max(R * 0.8, 0.002));
       u.uLen.value = len;
       const soft = f.in.every(isShell) && f.in.some((id) => flows.some((g) => g.kind === 'fill' && g.in.includes(id)));
       u.uSoft.value = soft ? 1 : 0;
@@ -446,17 +510,29 @@ export function buildFlows(flows, shared, meshesOf, isShell) {
       // In the open, fluid spreads into a flat rivulet.
       add(sweep(pts, len), VERT('uR', f.in.length ? '' : 'squash = 1.0;'), PIPE, { depthWrite: !u.uSoft.value });
     } else if (f.kind === 'stream') {
-      const { pts, len } = resample(f.points, 0.004);
+      const thick = st.murk > 0.9;
+      // Start just inside the outlet so no cap shows.
+      const { pts, len } = resample(thick ? [a.clone().addScaledVector(axis, -R * 1.5).toArray(), ...f.points.slice(1)] : f.points, thick ? 0.0015 : 0.004);
       u.uLen.value = len;
-      u.uPx.value = 0.0016;
+      u.uPx.value = thick ? 0.0013 : 0.0016;
       if (len < 0.05) u.uThrough.value = 0.7;
-      if (st.murk > 0.9) u.uR.value = R * 1.25;
-      add(sweep(pts, len, 14), VERT(`uR * mix(1.15, 0.72, 1.0 - exp(-aPath.x / 0.03)) * (1.0 + 0.12 * sin(aPath.x * 400.0 - uTime * 30.0))`,
-        'c.x += sin(aPath.x * 60.0 - uTime * 9.0 + uSeed) * uR * 0.12 * t; c.z += cos(aPath.x * 50.0 - uTime * 7.0 + uSeed) * uR * 0.1 * t;'), STREAM, { depthWrite: st.murk > 0.9 });
+      if (thick) {
+        u.uR.value = R * 1.5;
+        // Espresso clings to the lip, necks down like a mouse tail and sways, with swells running down it.
+        add(sweep(pts, len, 14), VERT(
+          'uR * mix(1.35, 0.5, 1.0 - exp(-aPath.x / 0.018)) * mix(1.0, 0.75, t) * (1.0 + smoothstep(0.0, 0.3, t) * (0.55 * (noise(vec3(sqrt(aPath.x / 0.01 + 1.0) * 2.64 - uTime * 4.4, uSeed, 1.0)) - 0.5) + 0.1 * sin(sqrt(aPath.x / 0.01 + 1.0) * 12.0 - uTime * 20.0 + uSeed)))',
+          `float sway = uR * 1.4 * smoothstep(0.0, 0.6, t) * (1.0 - 0.5 * t * t);
+          float ph = sqrt(aPath.x / 0.01 + 1.0) * 2.4 - uTime * 4.0;
+          c.x += (sin(uTime * 2.1 + uSeed + aPath.x * 18.0) * 0.6 + (noise(vec3(ph * 0.6, uSeed, 3.0)) - 0.5) * 1.3) * sway;
+          c.z += (cos(uTime * 1.7 + uSeed * 2.0 + aPath.x * 16.0) * 0.6 + (noise(vec3(ph * 0.6, uSeed, 7.0)) - 0.5) * 1.3) * sway;`), STREAM, { depthWrite: true });
+      } else {
+        add(sweep(pts, len, 14), VERT('uR * mix(1.15, 0.72, 1.0 - exp(-aPath.x / 0.03)) * (1.0 + 0.12 * sin(aPath.x * 400.0 - uTime * 30.0))',
+          'c.x += sin(aPath.x * 60.0 - uTime * 9.0 + uSeed) * uR * 0.12 * t; c.z += cos(aPath.x * 50.0 - uTime * 7.0 + uSeed) * uR * 0.1 * t;'), STREAM);
+      }
       if (len > 0.02) {
         const splash = add(new THREE.CircleGeometry(1, 32), SPLASH_V, SPLASH, { side: THREE.DoubleSide }, 1);
         splash.rotation.x = -Math.PI / 2;
-        splash.scale.setScalar(Math.max(R * 4, 0.008));
+        splash.scale.setScalar(Math.max(R * 4, thick ? 0.011 : 0.008));
         splash.position.copy(b).y += 0.0008;
         if (st.vapor) {
           // Vapor rising off hot water.
@@ -465,11 +541,18 @@ export function buildFlows(flows, shared, meshesOf, isShell) {
         }
       }
     } else if (f.kind === 'jet') {
-      // Let the plume drift on past the authored core of the jet.
-      const end = a.clone().addScaledVector(axis, Math.max(a.distanceTo(b) * 1.8, 0.05));
-      const { pts, len } = resample([f.points[0], end.toArray()], 0.005);
-      u.uLen.value = len;
-      item.extra.push(plume(pts, len, 0.32, 0.42, Math.max(R, 0.001)));
+      const reach = a.distanceTo(b), jets = flows.filter((g) => g.kind === 'jet').length;
+      const n = Math.max(20, Math.round(160 / jets)), g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(2, 2));
+      const seeds = Float32Array.from({ length: n * 4 }, (_, k) => (k % 4 ? Math.abs(Math.sin(k * 12.9898 + i * 78.233) * 43758.5453) % 1 : k / 4 / n));
+      g.setAttribute('aPuff', new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = n;
+      const floor = f.floor && axis.y < -0.2 ? f.floor.y : -1e9;
+      Object.assign(u, { uFloor: { value: floor }, uDrift: { value: f.floor?.drift ?? new THREE.Vector3() }, uWide: { value: Math.max(reach, 0.04) * 1.8 }, uDense: { value: 0.26 } });
+      add(g, PUFF_V, PUFF, { side: THREE.DoubleSide }, 4);
+      // A faint core right at the outlet.
+      const core = Math.min(reach, floor > -1e8 ? (a.y - floor) / -axis.y : reach);
+      const { pts, len } = resample([f.points[0], a.clone().addScaledVector(axis, core).toArray()], 0.004);
+      item.extra.push(plume(pts, len, 0.25, 0.35, Math.max(R, 0.0008)));
     } else if (f.kind === 'spread') {
       add(cylinder(a, b, R * 0.98), GLOW_V, SPREAD, {}, 1);
     } else if (f.kind === 'fill') {
