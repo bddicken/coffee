@@ -7,7 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "placeholder": "node scripts/make-placeholder.mjs"
+    "standin": "node scripts/make-standin.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

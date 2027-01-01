@@ -1,271 +1,1403 @@
 {
-  "layers": [
-    {
-      "id": "shell",
-      "label": "Body panels",
-      "shell": true
-    },
-    {
-      "id": "fittings",
-      "label": "Groups & fittings"
-    },
-    {
-      "id": "frame",
-      "label": "Frame"
-    },
-    {
-      "id": "internals",
-      "label": "Internals"
-    }
-  ],
-  "components": [
-    {
-      "id": "side_panels",
-      "label": "Side panels",
-      "subassembly": "Bodywork",
-      "layer": "shell",
-      "system": "body",
-      "description": "Brushed stainless panels that enclose the boilers and plumbing."
-    },
-    {
-      "id": "front_panel",
-      "label": "Front panel",
-      "subassembly": "Bodywork",
-      "layer": "shell",
-      "system": "body",
-      "description": "Polished splash panel behind the group heads and the fascia above them."
-    },
-    {
-      "id": "rear_panel",
-      "label": "Rear panel",
-      "subassembly": "Bodywork",
-      "layer": "shell",
-      "system": "body",
-      "description": "Rear access panel for servicing the boilers and pump."
-    },
-    {
-      "id": "cup_tray",
-      "label": "Cup warmer",
-      "subassembly": "Bodywork",
-      "layer": "shell",
-      "system": "body",
-      "description": "Perforated top tray that uses rising boiler heat to warm cups, ringed by a guard rail."
-    },
-    {
-      "id": "drip_tray",
-      "label": "Drip tray",
-      "subassembly": "Bodywork",
-      "layer": "fittings",
-      "system": "body",
-      "description": "Catches spent water and drips and routes them to the drain."
-    },
-    {
-      "id": "frame",
-      "label": "Chassis",
-      "subassembly": "Chassis",
-      "layer": "frame",
-      "system": "body",
-      "description": "Welded steel frame that carries the weight of both boilers."
-    },
-    {
-      "id": "feet",
-      "label": "Feet",
-      "subassembly": "Chassis",
-      "layer": "frame",
-      "system": "body",
-      "description": "Adjustable feet that level the machine on the counter."
-    },
-    {
-      "id": "group_left",
-      "label": "Left group head",
-      "subassembly": "Group head",
-      "layer": "fittings",
-      "system": "brew",
-      "description": "Saturated group welded directly to the coffee boiler, so brew water and group stay at the same temperature."
-    },
-    {
-      "id": "portafilter_left",
-      "label": "Left portafilter",
-      "subassembly": "Group head",
-      "layer": "fittings",
-      "system": "brew",
-      "description": "Holds the basket of ground coffee and locks into the group head."
-    },
-    {
-      "id": "keypad_left",
-      "label": "Left keypad",
-      "subassembly": "Controls",
-      "layer": "fittings",
-      "system": "controls",
-      "description": "Programmable dose buttons that open the group solenoid valve."
-    },
-    {
-      "id": "group_right",
-      "label": "Right group head",
-      "subassembly": "Group head",
-      "layer": "fittings",
-      "system": "brew",
-      "description": "Saturated group welded directly to the coffee boiler, so brew water and group stay at the same temperature."
-    },
-    {
-      "id": "portafilter_right",
-      "label": "Right portafilter",
-      "subassembly": "Group head",
-      "layer": "fittings",
-      "system": "brew",
-      "description": "Holds the basket of ground coffee and locks into the group head."
-    },
-    {
-      "id": "keypad_right",
-      "label": "Right keypad",
-      "subassembly": "Controls",
-      "layer": "fittings",
-      "system": "controls",
-      "description": "Programmable dose buttons that open the group solenoid valve."
-    },
-    {
-      "id": "cup",
-      "label": "Espresso cup",
-      "subassembly": "Service",
-      "layer": "fittings",
-      "system": "brew",
-      "description": "A preheated ceramic cup keeps the shot hot."
-    },
-    {
-      "id": "steam_wand_left",
-      "label": "Left steam wand",
-      "subassembly": "Steam",
-      "layer": "fittings",
-      "system": "steam",
-      "description": "Articulated wand that injects dry steam into milk to heat and texture it."
-    },
-    {
-      "id": "steam_wand_right",
-      "label": "Right steam wand",
-      "subassembly": "Steam",
-      "layer": "fittings",
-      "system": "steam",
-      "description": "Articulated wand that injects dry steam into milk to heat and texture it."
-    },
-    {
-      "id": "gauge",
-      "label": "Pressure gauge",
-      "subassembly": "Controls",
-      "layer": "fittings",
-      "system": "controls",
-      "description": "Dual gauge showing brew pressure and steam boiler pressure."
-    },
-    {
-      "id": "steam_boiler",
-      "label": "Steam boiler",
-      "subassembly": "Steam boiler",
-      "layer": "internals",
-      "system": "steam",
-      "description": "Large insulated boiler that holds water and steam at about 1.5 bar and 127 °C."
-    },
-    {
-      "id": "steam_element",
-      "label": "Steam heating element",
-      "subassembly": "Steam boiler",
-      "layer": "internals",
-      "system": "heating",
-      "description": "Immersion element that keeps the steam boiler at pressure."
-    },
-    {
-      "id": "coffee_boiler",
-      "label": "Coffee boiler",
-      "subassembly": "Coffee boiler",
-      "layer": "internals",
-      "system": "brew",
-      "description": "Independent brew boiler held at about 93 °C, feeding both saturated groups."
-    },
-    {
-      "id": "coffee_element",
-      "label": "Coffee heating element",
-      "subassembly": "Coffee boiler",
-      "layer": "internals",
-      "system": "heating",
-      "description": "PID-controlled element that holds brew temperature within a fraction of a degree."
-    },
-    {
-      "id": "solenoid_left",
-      "label": "Left solenoid valve",
-      "subassembly": "Group head",
-      "layer": "internals",
-      "system": "brew",
-      "description": "Three-way valve that starts the shot and vents pressure when it ends."
-    },
-    {
-      "id": "solenoid_right",
-      "label": "Right solenoid valve",
-      "subassembly": "Group head",
-      "layer": "internals",
-      "system": "brew",
-      "description": "Three-way valve that starts the shot and vents pressure when it ends."
-    },
-    {
-      "id": "pump_motor",
-      "label": "Pump motor",
-      "subassembly": "Pump",
-      "layer": "internals",
-      "system": "water",
-      "description": "Electric motor that spins the rotary vane pump during brewing and autofill."
-    },
-    {
-      "id": "pump",
-      "label": "Rotary vane pump",
-      "subassembly": "Pump",
-      "layer": "internals",
-      "system": "water",
-      "description": "Raises mains water from about 3 bar to a steady 9 bar brewing pressure."
-    },
-    {
-      "id": "water_inlet",
-      "label": "Water inlet",
-      "subassembly": "Plumbing",
-      "layer": "internals",
-      "system": "water",
-      "description": "Brings filtered mains water into the machine."
-    },
-    {
-      "id": "brew_line",
-      "label": "Brew supply line",
-      "subassembly": "Plumbing",
-      "layer": "internals",
-      "system": "water",
-      "description": "Carries pressurized water from the pump through a preheating coil into the coffee boiler."
-    },
-    {
-      "id": "fill_line",
-      "label": "Autofill line",
-      "subassembly": "Plumbing",
-      "layer": "internals",
-      "system": "water",
-      "description": "Refills the steam boiler when its level probe senses low water."
-    },
-    {
-      "id": "steam_line",
-      "label": "Steam lines",
-      "subassembly": "Steam",
-      "layer": "internals",
-      "system": "steam",
-      "description": "Draw dry steam from the top of the boiler to each wand valve."
-    },
-    {
-      "id": "drain_line",
-      "label": "Drain manifold",
-      "subassembly": "Plumbing",
-      "layer": "internals",
-      "system": "water",
-      "description": "Collects water vented by the solenoid valves."
-    },
-    {
-      "id": "controller",
-      "label": "Control board",
-      "subassembly": "Electronics",
-      "layer": "internals",
-      "system": "controls",
-      "description": "Runs the PID temperature loops, dosing and boiler autofill."
-    }
-  ]
+ "model": "La Marzocco Linea Classic S 2AV",
+ "layers": [
+  {
+   "id": "exterior",
+   "label": "Body panels",
+   "shell": true
+  },
+  {
+   "id": "fittings",
+   "label": "Groups, wands and fittings"
+  },
+  {
+   "id": "chassis",
+   "label": "Frame and base"
+  },
+  {
+   "id": "insulation",
+   "label": "Boiler insulation",
+   "shell": true
+  },
+  {
+   "id": "internal",
+   "label": "Internals"
+  },
+  {
+   "id": "consumable",
+   "label": "Wear parts and coffee"
+  }
+ ],
+ "components": [
+  {
+   "id": "upper_surround",
+   "label": "Upper body surround",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "One-piece U-shaped stainless sheet wrapping the upper sides and back of the machine.",
+   "confidence": "M",
+   "part_numbers": "C.1.623.2"
+  },
+  {
+   "id": "rear_panel",
+   "label": "Lower rear panel",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Trapezoidal stainless panel closing the lower back.",
+   "confidence": "M",
+   "part_numbers": "C.1.624.2"
+  },
+  {
+   "id": "side_panel_left",
+   "label": "Left lower side panel",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Removable stainless side panel held by magnets, giving service access to the frame.",
+   "confidence": "M",
+   "part_numbers": "C.1.622.SX"
+  },
+  {
+   "id": "front_corner_left",
+   "label": "Left front corner plate",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Vertical stainless strip framing the control box, fixed with two screws.",
+   "confidence": "M",
+   "part_numbers": "C.1.593.SX"
+  },
+  {
+   "id": "side_panel_right",
+   "label": "Right lower side panel",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Removable stainless side panel held by magnets, giving service access to the frame.",
+   "confidence": "M",
+   "part_numbers": "C.1.622.DX"
+  },
+  {
+   "id": "front_corner_right",
+   "label": "Right front corner plate",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Vertical stainless strip framing the control box, fixed with two screws.",
+   "confidence": "M",
+   "part_numbers": "C.1.593.DX"
+  },
+  {
+   "id": "cup_tray_rim",
+   "label": "Cup tray rim",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Flat stainless frame around the top opening.",
+   "confidence": "M",
+   "part_numbers": "C.1.625.2"
+  },
+  {
+   "id": "cup_tray",
+   "label": "Cup warmer tray",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Recessed perforated tray that lets boiler heat rise to the cups.",
+   "confidence": "L",
+   "part_numbers": "CL19/2.01"
+  },
+  {
+   "id": "cup_grids",
+   "label": "Cup grids",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Two slotted stainless grids that hold cups on top of the machine.",
+   "confidence": "D/M",
+   "part_numbers": "C.1.585 (x2)"
+  },
+  {
+   "id": "control_panel",
+   "label": "Control panel",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Box-shaped stainless fascia that houses the controls and overhangs the groups.",
+   "confidence": "M",
+   "part_numbers": "C.1.578.2"
+  },
+  {
+   "id": "group_cover",
+   "label": "Group cover",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Removable lid over the groups, lifted to reach the bleed screws.",
+   "confidence": "M",
+   "part_numbers": "C.1.575.2"
+  },
+  {
+   "id": "switch_panel",
+   "label": "Main switch panel",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Polished trapezoidal panel behind the brewing area.",
+   "confidence": "M",
+   "part_numbers": "C.1.580.2"
+  },
+  {
+   "id": "logo_rear",
+   "label": "Rear logo",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Red La Marzocco wordmark on the back.",
+   "confidence": "M",
+   "part_numbers": "D.4.046"
+  },
+  {
+   "id": "keypad_left",
+   "label": "Left group keypad",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Three buttons with red LED outlines: single, double and continuous. Short and long presses give four doses.",
+   "confidence": "M",
+   "part_numbers": "E.2.101"
+  },
+  {
+   "id": "display_left",
+   "label": "Left shot timer display",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Three-digit red display showing shot time and boiler temperature.",
+   "confidence": "M",
+   "part_numbers": "E.2.105, F.1.211, F.1.206"
+  },
+  {
+   "id": "steam_knob_left",
+   "label": "Left steam knob",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "steam",
+   "description": "Fluted black knob that fully opens the steam valve in half a turn.",
+   "confidence": "M",
+   "part_numbers": "F.1.295, F.1.208, D.4.048"
+  },
+  {
+   "id": "keypad_right",
+   "label": "Right group keypad",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Three buttons with red LED outlines: single, double and continuous. Short and long presses give four doses.",
+   "confidence": "M",
+   "part_numbers": "E.2.101"
+  },
+  {
+   "id": "display_right",
+   "label": "Right shot timer display",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Three-digit red display showing shot time and boiler temperature.",
+   "confidence": "M",
+   "part_numbers": "E.2.105, F.1.211, F.1.206"
+  },
+  {
+   "id": "steam_knob_right",
+   "label": "Right steam knob",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "steam",
+   "description": "Fluted black knob that fully opens the steam valve in half a turn.",
+   "confidence": "M",
+   "part_numbers": "F.1.295, F.1.208, D.4.048"
+  },
+  {
+   "id": "hot_water_button",
+   "label": "Hot water button",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Button that dispenses a timed dose of hot water.",
+   "confidence": "M",
+   "part_numbers": "E.2.103"
+  },
+  {
+   "id": "pressure_gauge",
+   "label": "Dual pressure gauge",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "brew",
+   "description": "White dual-scale gauge: steam pressure 0-3 bar on the upper scale, brew pressure 0-18 bar on the lower.",
+   "confidence": "M",
+   "part_numbers": "E.3.029, F.1.214, F.3.152, C.1.613"
+  },
+  {
+   "id": "switch_knob",
+   "label": "Main switch knob",
+   "subassembly": "exterior",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Rotary on/off knob marked 0 and 1.",
+   "confidence": "M",
+   "part_numbers": "F.1.060"
+  },
+  {
+   "id": "base_frame",
+   "label": "Base frame",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "structure",
+   "description": "Black painted steel base that carries the machine.",
+   "confidence": "M",
+   "part_numbers": ""
+  },
+  {
+   "id": "upper_frame",
+   "label": "Upper frame",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "structure",
+   "description": "Welded stainless frame with side plates and crossbars that supports both boilers.",
+   "confidence": "L",
+   "part_numbers": ""
+  },
+  {
+   "id": "front_rails",
+   "label": "Front support rails",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "structure",
+   "description": "Two flat steel arms projecting forward to carry the front base.",
+   "confidence": "I",
+   "part_numbers": ""
+  },
+  {
+   "id": "feet",
+   "label": "Rubber feet",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "structure",
+   "description": "Four low black rubber blocks.",
+   "confidence": "M/I",
+   "part_numbers": "CL001.01, I.1.090"
+  },
+  {
+   "id": "front_base",
+   "label": "Front base cover",
+   "subassembly": "chassis",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "U-shaped stainless skirt around the front of the base.",
+   "confidence": "M",
+   "part_numbers": "C.1.574.2"
+  },
+  {
+   "id": "logo_front",
+   "label": "Front logo",
+   "subassembly": "chassis",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Red La Marzocco wordmark on the front left of the base.",
+   "confidence": "M",
+   "part_numbers": "D.4.047"
+  },
+  {
+   "id": "rating_plate",
+   "label": "Rating plate",
+   "subassembly": "chassis",
+   "layer": "exterior",
+   "system": "structure",
+   "description": "Data plate listing model, voltage, power and boiler capacities.",
+   "confidence": "M",
+   "part_numbers": ""
+  },
+  {
+   "id": "drip_tray",
+   "label": "Drip tray",
+   "subassembly": "chassis",
+   "layer": "fittings",
+   "system": "drain",
+   "description": "Removable stainless tray that slopes toward the drain box.",
+   "confidence": "M/I",
+   "part_numbers": "C.1.586.2.01"
+  },
+  {
+   "id": "drip_grid",
+   "label": "Wire drip grid",
+   "subassembly": "chassis",
+   "layer": "fittings",
+   "system": "drain",
+   "description": "Stainless wire grid that supports the cups.",
+   "confidence": "M",
+   "part_numbers": "C.1.610.2"
+  },
+  {
+   "id": "drain_box",
+   "label": "Drain box",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "drain",
+   "description": "Black collector under the drip tray that gathers tray water, group exhaust and expansion water.",
+   "confidence": "D/I",
+   "part_numbers": "F.1.210, L037/3R, L037/3.01"
+  },
+  {
+   "id": "drain_hose",
+   "label": "Drain hose",
+   "subassembly": "chassis",
+   "layer": "chassis",
+   "system": "drain",
+   "description": "Clear reinforced hose carrying waste water to the building drain.",
+   "confidence": "D/I",
+   "part_numbers": "L308, L312"
+  },
+  {
+   "id": "coffee_boiler",
+   "label": "Coffee boiler",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "3.4 L stainless boiler kept completely full of brew water. The groups are welded to it.",
+   "confidence": "D/L",
+   "part_numbers": "L.1.005.2.R"
+  },
+  {
+   "id": "coffee_insulation",
+   "label": "Coffee boiler insulation",
+   "subassembly": "boilers",
+   "layer": "insulation",
+   "system": "brew",
+   "description": "Foam jacket and end caps that reduce heat loss, held by black straps.",
+   "confidence": "D/I",
+   "part_numbers": "F.7.004, F.7.029.SX, F.7.029.DX, A.5.016.01"
+  },
+  {
+   "id": "coffee_element",
+   "label": "Coffee heating element",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "1400 W, 43 cm immersion element that heats the brew water.",
+   "confidence": "D/I",
+   "part_numbers": "LR365/220.03, LR360"
+  },
+  {
+   "id": "coffee_probe",
+   "label": "Coffee temperature probe",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "PT1000 probe that feeds the PID controller, holding brew temperature within ±0.5 °C.",
+   "confidence": "D/I",
+   "part_numbers": "E.1.005, A.2.007"
+  },
+  {
+   "id": "coffee_thermostat",
+   "label": "Coffee safety thermostat",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Manual-reset cutout that stops heating above 130 °C.",
+   "confidence": "D/I",
+   "part_numbers": "L276/B"
+  },
+  {
+   "id": "group_left",
+   "label": "Left saturated group",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Hollow stainless group welded to the coffee boiler. Boiler water circulates through its neck and body, keeping it at brew temperature.",
+   "confidence": "L",
+   "part_numbers": "L.1.005.2.R (welded)"
+  },
+  {
+   "id": "group_cap_left",
+   "label": "Left group cap",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Bolted lid sealing the group, with a bleed screw for purging air.",
+   "confidence": "D/L",
+   "part_numbers": "A.5.024, L110.01, L120/2, L103/A, L103/B"
+  },
+  {
+   "id": "bayonet_ring_left",
+   "label": "Left bayonet ring",
+   "subassembly": "boilers",
+   "layer": "fittings",
+   "system": "brew",
+   "description": "Chrome ring whose ramps lock the portafilter in place.",
+   "confidence": "M",
+   "part_numbers": "L109.01"
+  },
+  {
+   "id": "group_tube_left",
+   "label": "Left internal group tube",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Tube that carries metered water through the flooded group to the diffuser.",
+   "confidence": "D/I",
+   "part_numbers": "TL29.01, L100/5"
+  },
+  {
+   "id": "group_gasket_left",
+   "label": "Left group gasket",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Silicone gasket sealing the portafilter rim.",
+   "confidence": "D",
+   "part_numbers": "H.3.007"
+  },
+  {
+   "id": "shower_screen_left",
+   "label": "Left shower screen",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Reinforced mesh screen that spreads water evenly over the coffee.",
+   "confidence": "D",
+   "part_numbers": "F.3.040.01"
+  },
+  {
+   "id": "diffuser_screw_left",
+   "label": "Left diffuser screw",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Hollow screw that holds the screen and jets water sideways across it.",
+   "confidence": "D",
+   "part_numbers": "A.5.110"
+  },
+  {
+   "id": "group_right",
+   "label": "Right saturated group",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Hollow stainless group welded to the coffee boiler. Boiler water circulates through its neck and body, keeping it at brew temperature.",
+   "confidence": "L",
+   "part_numbers": "L.1.005.2.R (welded)"
+  },
+  {
+   "id": "group_cap_right",
+   "label": "Right group cap",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Bolted lid sealing the group, with a bleed screw for purging air.",
+   "confidence": "D/L",
+   "part_numbers": "A.5.024, L110.01, L120/2, L103/A, L103/B"
+  },
+  {
+   "id": "bayonet_ring_right",
+   "label": "Right bayonet ring",
+   "subassembly": "boilers",
+   "layer": "fittings",
+   "system": "brew",
+   "description": "Chrome ring whose ramps lock the portafilter in place.",
+   "confidence": "M",
+   "part_numbers": "L109.01"
+  },
+  {
+   "id": "group_tube_right",
+   "label": "Right internal group tube",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Tube that carries metered water through the flooded group to the diffuser.",
+   "confidence": "D/I",
+   "part_numbers": "TL29.01, L100/5"
+  },
+  {
+   "id": "group_gasket_right",
+   "label": "Right group gasket",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Silicone gasket sealing the portafilter rim.",
+   "confidence": "D",
+   "part_numbers": "H.3.007"
+  },
+  {
+   "id": "shower_screen_right",
+   "label": "Right shower screen",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Reinforced mesh screen that spreads water evenly over the coffee.",
+   "confidence": "D",
+   "part_numbers": "F.3.040.01"
+  },
+  {
+   "id": "diffuser_screw_right",
+   "label": "Right diffuser screw",
+   "subassembly": "boilers",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Hollow screw that holds the screen and jets water sideways across it.",
+   "confidence": "D",
+   "part_numbers": "A.5.110"
+  },
+  {
+   "id": "steam_boiler",
+   "label": "Steam boiler",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "steam",
+   "description": "7 L stainless boiler, partly filled, that produces steam and hot water.",
+   "confidence": "D/I",
+   "part_numbers": "L.1.014.2.R"
+  },
+  {
+   "id": "steam_insulation",
+   "label": "Steam boiler insulation",
+   "subassembly": "boilers",
+   "layer": "insulation",
+   "system": "steam",
+   "description": "15 mm insulating jacket with end caps and black straps.",
+   "confidence": "D/I",
+   "part_numbers": "F.7.006, F.7.027, A.5.016.01"
+  },
+  {
+   "id": "steam_element",
+   "label": "Steam heating element",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "3000 W, 39 cm immersion element in the lower part of the steam boiler.",
+   "confidence": "D/I",
+   "part_numbers": "LR357/220B.03, LR360"
+  },
+  {
+   "id": "level_probe",
+   "label": "Working level probe",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Conductive probe that tells the controller when to refill the steam boiler.",
+   "confidence": "D/I",
+   "part_numbers": "LA052, LA052/1, LA052/A"
+  },
+  {
+   "id": "low_level_probe",
+   "label": "Low level probe",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Second, longer probe that blocks heating if the water level drops too low.",
+   "confidence": "D/I",
+   "part_numbers": "LA052, LA052/1, LA052/A"
+  },
+  {
+   "id": "steam_probe",
+   "label": "Steam temperature probe",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "NTC probe used by the second PID loop to regulate the steam boiler.",
+   "confidence": "D/I",
+   "part_numbers": "E.3.030, A.2.004.01"
+  },
+  {
+   "id": "steam_thermostat",
+   "label": "Steam safety thermostat",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Manual-reset cutout that stops heating above 130 °C.",
+   "confidence": "D/I",
+   "part_numbers": "L276/B"
+  },
+  {
+   "id": "dip_tube",
+   "label": "Hot water dip tube",
+   "subassembly": "boilers",
+   "layer": "internal",
+   "system": "water",
+   "description": "Internal tube that draws hot water from below the surface.",
+   "confidence": "L",
+   "part_numbers": "TL07/G.03 (legacy number)"
+  },
+  {
+   "id": "steam_valve_left",
+   "label": "Left steam valve",
+   "subassembly": "wands_portafilters",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Brass half-turn valve that meters steam to the wand.",
+   "confidence": "D/I",
+   "part_numbers": "B.1.008.R, A.1.024, A.2.027, A.5.018, A.1.022, C.1.608, A.1.005"
+  },
+  {
+   "id": "anti_suction_left",
+   "label": "Left anti-suction valve",
+   "subassembly": "wands_portafilters",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Small vent on top of the steam valve that stops milk being drawn back as the wand cools.",
+   "confidence": "D/I",
+   "part_numbers": "L192.03"
+  },
+  {
+   "id": "steam_wand_left",
+   "label": "Left steam wand",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "steam",
+   "description": "Swivelling stainless wand with a rubber grip.",
+   "confidence": "M",
+   "part_numbers": "T.2.001, L171/G"
+  },
+  {
+   "id": "steam_tip_left",
+   "label": "Left steam tip",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "steam",
+   "description": "Tip with four 1.5 mm holes that spin and aerate the milk.",
+   "confidence": "D/M",
+   "part_numbers": "L173"
+  },
+  {
+   "id": "steam_valve_right",
+   "label": "Right steam valve",
+   "subassembly": "wands_portafilters",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Brass half-turn valve that meters steam to the wand.",
+   "confidence": "D/I",
+   "part_numbers": "B.1.008.R, A.1.024, A.2.027, A.5.018, A.1.022, C.1.608, A.1.005"
+  },
+  {
+   "id": "anti_suction_right",
+   "label": "Right anti-suction valve",
+   "subassembly": "wands_portafilters",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Small vent on top of the steam valve that stops milk being drawn back as the wand cools.",
+   "confidence": "D/I",
+   "part_numbers": "L192.03"
+  },
+  {
+   "id": "steam_wand_right",
+   "label": "Right steam wand",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "steam",
+   "description": "Swivelling stainless wand with a rubber grip.",
+   "confidence": "M",
+   "part_numbers": "T.2.001, L171/G"
+  },
+  {
+   "id": "steam_tip_right",
+   "label": "Right steam tip",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "steam",
+   "description": "Tip with four 1.5 mm holes that spin and aerate the milk.",
+   "confidence": "D/M",
+   "part_numbers": "L173"
+  },
+  {
+   "id": "hot_water_spout",
+   "label": "Hot water spout",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "water",
+   "description": "Fixed spout with a diffuser that calms near-boiling water.",
+   "confidence": "M",
+   "part_numbers": "L160.02"
+  },
+  {
+   "id": "portafilter_left",
+   "label": "Left portafilter",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "brew",
+   "description": "Stainless filter holder with a black handle and a double spout.",
+   "confidence": "L",
+   "part_numbers": "L111/2NAC, L111/SS.R, A.5.014.01, L113"
+  },
+  {
+   "id": "basket_left",
+   "label": "Left 17 g filter basket",
+   "subassembly": "wands_portafilters",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Perforated 58 mm basket holding 17 g of ground coffee.",
+   "confidence": "D",
+   "part_numbers": "F.3.027.01"
+  },
+  {
+   "id": "puck_left",
+   "label": "Left coffee puck",
+   "subassembly": "wands_portafilters",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "17 g of finely ground, tamped coffee.",
+   "confidence": "I",
+   "part_numbers": ""
+  },
+  {
+   "id": "portafilter_right",
+   "label": "Right portafilter",
+   "subassembly": "wands_portafilters",
+   "layer": "fittings",
+   "system": "brew",
+   "description": "Stainless filter holder with a black handle and a double spout.",
+   "confidence": "L",
+   "part_numbers": "L111/2NAC, L111/SS.R, A.5.014.01, L113"
+  },
+  {
+   "id": "basket_right",
+   "label": "Right 17 g filter basket",
+   "subassembly": "wands_portafilters",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "Perforated 58 mm basket holding 17 g of ground coffee.",
+   "confidence": "D",
+   "part_numbers": "F.3.027.01"
+  },
+  {
+   "id": "puck_right",
+   "label": "Right coffee puck",
+   "subassembly": "wands_portafilters",
+   "layer": "consumable",
+   "system": "brew",
+   "description": "17 g of finely ground, tamped coffee.",
+   "confidence": "I",
+   "part_numbers": ""
+  },
+  {
+   "id": "pump_motor",
+   "label": "Pump motor",
+   "subassembly": "hydraulics",
+   "layer": "fittings",
+   "system": "electrical",
+   "description": "330 W motor under the counter that drives the pump whenever the machine brews or refills.",
+   "confidence": "D/I",
+   "part_numbers": "L290/8UL, L290/CUL, F.1.203, F.6.004"
+  },
+  {
+   "id": "pump_head",
+   "label": "Rotary vane pump",
+   "subassembly": "hydraulics",
+   "layer": "fittings",
+   "system": "water",
+   "description": "200 L/h stainless rotary vane pump whose bypass holds brew pressure at 9 bar.",
+   "confidence": "D/I",
+   "part_numbers": "L290/2.01, L290/C"
+  },
+  {
+   "id": "pump_check_valve",
+   "label": "Pump check valve",
+   "subassembly": "hydraulics",
+   "layer": "fittings",
+   "system": "water",
+   "description": "One-way valve on the pump outlet.",
+   "confidence": "D/I",
+   "part_numbers": "L032/P.01, L305/N.01"
+  },
+  {
+   "id": "supply_hose",
+   "label": "Supply hose",
+   "subassembly": "hydraulics",
+   "layer": "fittings",
+   "system": "water",
+   "description": "Braided hose bringing filtered mains water to the pump.",
+   "confidence": "D/I",
+   "part_numbers": "L305/120.01"
+  },
+  {
+   "id": "inlet_hose",
+   "label": "Inlet hose",
+   "subassembly": "hydraulics",
+   "layer": "fittings",
+   "system": "water",
+   "description": "Braided hose carrying pressurized water up to the machine.",
+   "confidence": "D/I",
+   "part_numbers": "L305/120.01"
+  },
+  {
+   "id": "inlet_fitting",
+   "label": "Water inlet fitting",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Stainless bulkhead nipple where water enters the machine.",
+   "confidence": "D",
+   "part_numbers": "A.5.020, L183/1.01"
+  },
+  {
+   "id": "line_inlet",
+   "label": "Inlet line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Copper line from the inlet to the distribution tee.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.293"
+  },
+  {
+   "id": "inlet_tee",
+   "label": "Distribution tee",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Splits incoming water between the coffee and steam circuits.",
+   "confidence": "D/I",
+   "part_numbers": "A.2.002.01, A.2.004.01"
+  },
+  {
+   "id": "coffee_check_valve",
+   "label": "Coffee check valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Lets water into the coffee boiler and stops it flowing back.",
+   "confidence": "D/I",
+   "part_numbers": "L032/P.01"
+  },
+  {
+   "id": "line_coffee_supply",
+   "label": "Coffee supply line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Carries cold water over the coffee boiler to the manifold cross.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.153"
+  },
+  {
+   "id": "coffee_manifold",
+   "label": "Coffee manifold cross",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Four-way fitting joining the supply, boiler feed, expansion line and gauge line.",
+   "confidence": "D/I",
+   "part_numbers": "L129.01"
+  },
+  {
+   "id": "line_coffee_feed",
+   "label": "Coffee boiler feed",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Short curved line into the top rear of the coffee boiler.",
+   "confidence": "D/I",
+   "part_numbers": "TL06"
+  },
+  {
+   "id": "line_expansion",
+   "label": "Expansion line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Connects the coffee circuit to the expansion valve in the drain box.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.154"
+  },
+  {
+   "id": "expansion_valve",
+   "label": "Expansion valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Adjustable relief valve that releases a few drops when heating pushes coffee boiler pressure toward 12 bar.",
+   "confidence": "D/I",
+   "part_numbers": "L140_C, L146"
+  },
+  {
+   "id": "line_gauge_brew",
+   "label": "Brew gauge line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Capillary line that shows coffee boiler pressure on the gauge.",
+   "confidence": "D/I",
+   "part_numbers": "TU1/234"
+  },
+  {
+   "id": "line_autofill_in",
+   "label": "Autofill supply line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Feeds the autofill valve.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.002"
+  },
+  {
+   "id": "autofill_valve",
+   "label": "Autofill solenoid valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Two-way valve that opens to top up the steam boiler.",
+   "confidence": "D/I",
+   "part_numbers": "L053.02, L100/G.01, A.5.156"
+  },
+  {
+   "id": "line_autofill_out",
+   "label": "Autofill outlet line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Short line from the autofill valve to its check valve.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.157"
+  },
+  {
+   "id": "steam_check_valve",
+   "label": "Steam check valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Stops hot steam-boiler water flowing back into the supply.",
+   "confidence": "D/I",
+   "part_numbers": "L032/P.01"
+  },
+  {
+   "id": "line_steam_fill",
+   "label": "Steam fill line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Carries refill water over the top of the steam boiler.",
+   "confidence": "D/I",
+   "part_numbers": "TL05/234"
+  },
+  {
+   "id": "restrictor_left",
+   "label": "Left flow restrictor",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "0.8 mm gicleur that limits free flow to about 400 ml in 30 seconds.",
+   "confidence": "D/I",
+   "part_numbers": "A.5.100"
+  },
+  {
+   "id": "flowmeter_left",
+   "label": "Left flowmeter",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Volumetric meter whose spinning impeller sends two pulses per turn to the controller.",
+   "confidence": "D/I",
+   "part_numbers": "LAD070.01, LAD070/S.01, LAD070/V"
+  },
+  {
+   "id": "line_flowmeter_left",
+   "label": "Left group-to-flowmeter line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Takes hot water from the left side of the group neck up to the flowmeter.",
+   "confidence": "D/I",
+   "part_numbers": "TLAD01"
+  },
+  {
+   "id": "brew_valve_left",
+   "label": "Left brew solenoid valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Three-way valve under the group. It opens to brew and vents puck pressure to the drain when it closes.",
+   "confidence": "D/I",
+   "part_numbers": "L100/E.02, L100/G.01, L100/C.01"
+  },
+  {
+   "id": "line_brew_left",
+   "label": "Left flowmeter-to-valve line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Carries metered water down to the brew valve.",
+   "confidence": "D/I",
+   "part_numbers": "TLAD02.F"
+  },
+  {
+   "id": "line_group_feed_left",
+   "label": "Left valve-to-group line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Returns water to the right side of the group neck.",
+   "confidence": "D/I",
+   "part_numbers": "TL25/26.F"
+  },
+  {
+   "id": "restrictor_right",
+   "label": "Right flow restrictor",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "0.8 mm gicleur that limits free flow to about 400 ml in 30 seconds.",
+   "confidence": "D/I",
+   "part_numbers": "A.5.100"
+  },
+  {
+   "id": "flowmeter_right",
+   "label": "Right flowmeter",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Volumetric meter whose spinning impeller sends two pulses per turn to the controller.",
+   "confidence": "D/I",
+   "part_numbers": "LAD070.01, LAD070/S.01, LAD070/V"
+  },
+  {
+   "id": "line_flowmeter_right",
+   "label": "Right group-to-flowmeter line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Takes hot water from the left side of the group neck up to the flowmeter.",
+   "confidence": "D/I",
+   "part_numbers": "TLAD01"
+  },
+  {
+   "id": "brew_valve_right",
+   "label": "Right brew solenoid valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Three-way valve under the group. It opens to brew and vents puck pressure to the drain when it closes.",
+   "confidence": "D/I",
+   "part_numbers": "L100/E.02, L100/G.01, L100/C.01"
+  },
+  {
+   "id": "line_brew_right",
+   "label": "Right flowmeter-to-valve line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Carries metered water down to the brew valve.",
+   "confidence": "D/I",
+   "part_numbers": "TLAD02.F"
+  },
+  {
+   "id": "line_group_feed_right",
+   "label": "Right valve-to-group line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Returns water to the right side of the group neck.",
+   "confidence": "D/I",
+   "part_numbers": "TL25/26.F"
+  },
+  {
+   "id": "line_exhaust",
+   "label": "Group exhaust manifold",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "drain",
+   "description": "Collects the water released by both brew valves and sends it to the drain box.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.294.2"
+  },
+  {
+   "id": "steam_shutoff_left",
+   "label": "Left steam shutoff valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Ball valve on the boiler that isolates the steam line for service.",
+   "confidence": "D/I",
+   "part_numbers": "L164.02"
+  },
+  {
+   "id": "line_steam_left",
+   "label": "Left steam line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Insulated line carrying steam to the valve.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.302"
+  },
+  {
+   "id": "steam_shutoff_right",
+   "label": "Right steam shutoff valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Ball valve on the boiler that isolates the steam line for service.",
+   "confidence": "D/I",
+   "part_numbers": "L164.02"
+  },
+  {
+   "id": "line_steam_right",
+   "label": "Right steam line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Insulated line carrying steam to the valve.",
+   "confidence": "D/I",
+   "part_numbers": "T.1.295"
+  },
+  {
+   "id": "line_hot_water",
+   "label": "Hot water line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Carries water from the steam boiler to the hot water valve.",
+   "confidence": "D/I",
+   "part_numbers": "TL08/234"
+  },
+  {
+   "id": "hot_water_valve",
+   "label": "Hot water solenoid valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "water",
+   "description": "Two-way valve directly above the spout.",
+   "confidence": "D/I",
+   "part_numbers": "L053/C, L053.02, A.5.179, L053/1.02"
+  },
+  {
+   "id": "safety_valve",
+   "label": "Safety valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Factory-sealed valve that vents the steam boiler at 1.8 bar.",
+   "confidence": "D/I",
+   "part_numbers": "B.2.024.01, F.2.062, I.8.003"
+  },
+  {
+   "id": "line_safety_vent",
+   "label": "Safety vent hose",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Silicone hose that leads vented steam down and away.",
+   "confidence": "D/I",
+   "part_numbers": "T.4.002, A.2.122"
+  },
+  {
+   "id": "vacuum_breaker",
+   "label": "Vacuum breaker",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Vents air while the boiler warms and admits air as it cools, preventing a vacuum.",
+   "confidence": "D/I",
+   "part_numbers": "B.2.029, L128.01, A.2.003.01"
+  },
+  {
+   "id": "line_gauge_steam",
+   "label": "Steam gauge line",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Capillary line that shows steam pressure on the gauge.",
+   "confidence": "D/I",
+   "part_numbers": "TL10"
+  },
+  {
+   "id": "steam_drain_valve",
+   "label": "Steam boiler drain valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "steam",
+   "description": "Capped ball valve used by technicians to empty the boiler.",
+   "confidence": "D/I",
+   "part_numbers": "L164.02, L030"
+  },
+  {
+   "id": "coffee_drain_valve",
+   "label": "Coffee boiler drain valve",
+   "subassembly": "hydraulics",
+   "layer": "internal",
+   "system": "brew",
+   "description": "Capped ball valve used by technicians to empty the boiler.",
+   "confidence": "D/I",
+   "part_numbers": "L164.02, L030"
+  },
+  {
+   "id": "main_switch",
+   "label": "Main power switch",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "42 A two-pole rotary switch that powers the whole machine.",
+   "confidence": "D/I",
+   "part_numbers": "E.2.049.01"
+  },
+  {
+   "id": "electronics_box",
+   "label": "Electronics box",
+   "subassembly": "electrical",
+   "layer": "chassis",
+   "system": "electrical",
+   "description": "Steel enclosure under the drip tray that protects the control electronics.",
+   "confidence": "D/I",
+   "part_numbers": ""
+  },
+  {
+   "id": "control_board",
+   "label": "Control board",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Runs both PID loops, counts flowmeter pulses, manages autofill and switches the valves and pump.",
+   "confidence": "D/I",
+   "part_numbers": "E.1.078.01"
+  },
+  {
+   "id": "ssr_coffee",
+   "label": "Coffee solid-state relay",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "25 A relay that pulses power to the coffee element under PID control.",
+   "confidence": "D/I",
+   "part_numbers": "E.4.010.01.R"
+  },
+  {
+   "id": "ssr_steam",
+   "label": "Steam solid-state relay",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "50 A relay that pulses power to the steam element.",
+   "confidence": "D/I",
+   "part_numbers": "E.4.029.R"
+  },
+  {
+   "id": "fuse_holders",
+   "label": "Fuse holders",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Panel fuses protecting the control circuits.",
+   "confidence": "D/I",
+   "part_numbers": "E.2.004, E.2.073, E.2.074"
+  },
+  {
+   "id": "wifi_gateway",
+   "label": "Wi-Fi gateway",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "ESP32 radio module that connects the machine to the La Marzocco Pro app.",
+   "confidence": "D/I",
+   "part_numbers": "F.1.212, E.4.359.01"
+  },
+  {
+   "id": "emi_filter",
+   "label": "EMI filter",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Suppresses electrical noise from the machine.",
+   "confidence": "D/I",
+   "part_numbers": "E.2.092, E.2.090"
+  },
+  {
+   "id": "terminal_block",
+   "label": "Terminal block",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Distributes mains power inside the machine.",
+   "confidence": "L",
+   "part_numbers": ""
+  },
+  {
+   "id": "light_switch",
+   "label": "Barista light switch",
+   "subassembly": "electrical",
+   "layer": "exterior",
+   "system": "electrical",
+   "description": "Rocker switch for the optional lights over the brewing area.",
+   "confidence": "D/M",
+   "part_numbers": "E.2.095"
+  },
+  {
+   "id": "barista_lights",
+   "label": "Barista lights",
+   "subassembly": "electrical",
+   "layer": "fittings",
+   "system": "electrical",
+   "description": "Four small LED spots under the control box that light the cups.",
+   "confidence": "D/I",
+   "part_numbers": "E.1.079, 1032"
+  },
+  {
+   "id": "light_supply",
+   "label": "Light power supply",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "12 V, 15 W supply for the barista lights.",
+   "confidence": "D/I",
+   "part_numbers": "E.2.082"
+  },
+  {
+   "id": "power_cable",
+   "label": "Power cable",
+   "subassembly": "electrical",
+   "layer": "chassis",
+   "system": "electrical",
+   "description": "Three-core mains cable.",
+   "confidence": "D/I",
+   "part_numbers": "L322/G"
+  },
+  {
+   "id": "pump_cable",
+   "label": "Pump cable",
+   "subassembly": "electrical",
+   "layer": "chassis",
+   "system": "electrical",
+   "description": "Cable that powers the pump motor, with a waterproof quick connector.",
+   "confidence": "D/I",
+   "part_numbers": "E.4.044, L322/P"
+  },
+  {
+   "id": "harness_power",
+   "label": "Power harness",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "High-current wiring linking the switch, relays, safety thermostats and heating elements.",
+   "confidence": "I",
+   "part_numbers": ""
+  },
+  {
+   "id": "harness_signal",
+   "label": "Signal harness",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Low-voltage loom carrying probe, flowmeter and keypad signals.",
+   "confidence": "D/I",
+   "part_numbers": "E.4.322.2, E.4.323.2"
+  },
+  {
+   "id": "harness_valves",
+   "label": "Valve harness",
+   "subassembly": "electrical",
+   "layer": "internal",
+   "system": "electrical",
+   "description": "Mains-voltage leads that energize the solenoid coils.",
+   "confidence": "I",
+   "part_numbers": ""
+  }
+ ]
 }

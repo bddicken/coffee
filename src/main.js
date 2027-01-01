@@ -54,25 +54,35 @@ async function start() {
   systems.forEach((s) => addToggle('systems', shownSystems, s, humanize(s)));
 
   const isVisible = (c) => shownLayers.has(c.layer) && shownSystems.has(c.system);
-  function sync(flows) {
+  function sync() {
     for (const { box, set, id } of toggles) box.checked = set.has(id);
     const shell = layers.filter((l) => l.shell);
     $('exterior').setAttribute('aria-pressed', shell.every((l) => shownLayers.has(l.id)));
     $('strip').setAttribute('aria-pressed', shell.every((l) => !shownLayers.has(l.id)));
-    const step = steps[stepIndex];
-    viewer.setView({ isVisible, highlight: step?.components, flows });
+    const below = shell.some((l) => !shownLayers.has(l.id));
+    $('below').hidden = !(viewer.hasBelow && below && stepIndex < 0);
+    viewer.setView({ isVisible, step: steps[stepIndex], below });
   }
-  function showLayers(ids, flows) {
+  function showLayers(ids) {
     shownLayers.clear();
     ids.forEach((id) => shownLayers.add(id));
-    sync(flows);
+    sync();
   }
   const allLayers = layers.map((l) => l.id);
   const innerLayers = layers.filter((l) => !l.shell).map((l) => l.id);
-  $('exterior').onclick = () => showLayers(allLayers);
+  let viewingBelow = false;
+  $('exterior').onclick = () => {
+    showLayers(allLayers);
+    if (viewingBelow) viewer.home();
+    viewingBelow = false;
+  };
+  $('below').onclick = () => { viewingBelow = true; viewer.showAll(); };
   $('strip').onclick = () => showLayers(allLayers.filter((id) => shownLayers.has(id) && innerLayers.includes(id)));
   $('info-close').onclick = () => viewer.select(null);
-  $('reset').onclick = () => (stepIndex < 0 ? viewer.home() : viewer.focus(steps[stepIndex]));
+  $('reset').onclick = () => {
+    viewingBelow = false;
+    stepIndex < 0 ? viewer.home() : viewer.focus(steps[stepIndex]);
+  };
 
   function updateInset() {
     const left = $('controls').getBoundingClientRect();
@@ -84,12 +94,13 @@ async function start() {
 
   function goTo(i) {
     stepIndex = Math.max(-1, Math.min(steps.length - 1, i));
+    viewingBelow = false;
     viewer.select(null);
     renderTour();
     updateInset();
     systems.forEach((s) => shownSystems.add(s));
     const step = steps[stepIndex];
-    showLayers(step ? step.layers ?? innerLayers : allLayers, step?.flows ?? []);
+    showLayers(step ? step.layers ?? innerLayers : allLayers);
     step ? viewer.focus(step) : viewer.home();
     $('tour').querySelector('.primary').focus({ preventScroll: true });
   }

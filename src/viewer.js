@@ -76,18 +76,22 @@ function radialTexture(inner, outer, size = 256) {
 }
 
 // Adds a rim glow for highlighted parts and a neutral x-ray look for ghosted ones.
+const focusDist = { value: 1 };
 function patchMaterial(material) {
-  const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 } };
+  const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 }, uGlass: { value: 0 }, uFocus: focusDist };
   if (!material.isMeshStandardMaterial) return u;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
-    shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost, uGlass, uFocus;\n' + shader.fragmentShader
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
         diffuseColor.rgb = mix(diffuseColor.rgb, uGlow, clamp(uGlow.r - 0.3, 0.0, 1.0) * 0.6);
         totalEmissiveRadiance += uGlow * (0.1 + 1.2 * rim * rim * rim);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), 0.02 + 0.18 * rim * rim), uGhost);`);
+        gl_FragColor = mix(gl_FragColor, vec4(gl_FragColor.rgb + uGlow * 0.4, gl_FragColor.a * (0.1 + 0.5 * rim * rim)), uGlass);
+        // Fade ghosts between the camera and the subject so close-ups stay clear.
+        float depthFade = smoothstep(0.45, 0.95, length(vViewPosition) / uFocus);
+        gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), (0.01 + 0.1 * rim * rim) * mix(0.15, 1.0, depthFade)), uGhost);`);
   };
   return u;
 }
@@ -105,7 +109,7 @@ function flowMaterial(color, length, xray) {
         float d = fract(vUv.x * uLength - uTime * 1.4);
         float pulse = smoothstep(0.05, 0.6, d) * (1.0 - smoothstep(0.62, 0.72, d));
         vec3 col = mix(uColor * 0.6, uColor * 1.3 + 0.12, pulse) * mix(0.25, 1.1, smoothstep(0.1, 0.8, vFacing));
-        gl_FragColor = vec4(col, uAlpha * mix(0.75, 1.0, pulse));
+        gl_FragColor = vec4(col, uAlpha * mix(0.6, 1.0, pulse));
       }`,
     transparent: true,
     depthTest: !xray,
@@ -121,16 +125,31 @@ export async function createViewer(container, { modelUrl, components: manifest }
   renderer.toneMappingExposure = 0.85;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.VSMShadowMap;
+  renderer.shadowMap.autoUpdate = false; // the scene is static between transitions
   container.appendChild(renderer.domElement);
 
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader()).setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(modelUrl, (e) => e.total && onProgress(e.loaded / e.total));
   const model = gltf.scene;
   model.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(model);
+  // The floor is y = 0. Frame the body above it; parts reaching below (e.g. under a counter) show only on demand.
+  const full = new THREE.Box3().setFromObject(model);
+  const bounds = new THREE.Box3();
+  const meshBox = new THREE.Box3();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    meshBox.setFromObject(o);
+    if (meshBox.max.y > 0) bounds.union(meshBox);
+  });
+  if (bounds.isEmpty()) bounds.copy(full);
+  bounds.min.y = 0;
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
   const radius = size.length() / 2;
+  const belowY = -size.y * 0.05;
+  const hasBelow = full.min.y < belowY;
+  const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), radius * 0.002);
+  renderer.localClippingEnabled = hasBelow;
 
   // Components
   const byId = new Map(manifest.map((c) => [c.id, c]));
@@ -145,21 +164,25 @@ export async function createViewer(container, { modelUrl, components: manifest }
       owner = components.get(id);
       if (!owner) {
         const data = byId.get(id) ?? normalizeComponent({ id, layer: node.userData.layer, system: node.userData.system });
-        owner = { data, meshes: [], box: new THREE.Box3(), cur: { opacity: 1, ghost: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glow: 0 } };
+        owner = { data, meshes: [], box: new THREE.Box3(), cur: { opacity: 1, ghost: 0, glass: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glass: 0, glow: 0 } };
         components.set(id, owner);
       }
     }
     if (node.isMesh) {
       node.castShadow = node.receiveShadow = true;
       if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
+      const crosses = hasBelow && meshBox.setFromObject(node).min.y < belowY;
       const mats = [node.material].flat().map((src) => {
         for (const v of Object.values(src)) if (v?.isTexture) v.anisotropy = maxAniso;
-        if (!owner) return src;
+        if (!owner && !crosses) return src;
         const m = src.clone();
+        m.forceSinglePass = true;
+        if (crosses) Object.assign(m, { clippingPlanes: [clip], clipShadows: true });
+        if (!owner) return m;
         return { m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, u: patchMaterial(m) };
       });
+      if (owner || crosses) node.material = Array.isArray(node.material) ? mats.map((x) => x.m ?? x) : mats[0].m ?? mats[0];
       if (owner) {
-        node.material = Array.isArray(node.material) ? mats.map((x) => x.m) : mats[0].m;
         node.userData.component = owner.data.id;
         owner.meshes.push({ node, mats });
         owner.box.expandByObject(node);
@@ -177,7 +200,7 @@ export async function createViewer(container, { modelUrl, components: manifest }
     'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
     `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
     vec3 rel = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz - vec3( ${f(center.x)}, ${f(center.y)}, ${f(center.z)} );
-    reflectVec = normalize( reflectVec * ${f(radius * 2.2)} + rel );`,
+    reflectVec = normalize( reflectVec * ${f(radius * 2.2)} + rel * min( 1.0, ${f(radius)} / max( length( rel ), 1e-4 ) ) );`,
   );
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -201,25 +224,28 @@ export async function createViewer(container, { modelUrl, components: manifest }
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(radius * 20, radius * 20), new THREE.ShadowMaterial({ opacity: 0.35, depthWrite: false }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = bounds.min.y;
   floor.receiveShadow = true;
   const contact = new THREE.Mesh(
     new THREE.PlaneGeometry(size.x * 1.7, size.z * 1.7),
     new THREE.MeshBasicMaterial({ map: radialTexture('rgba(0,0,0,0.75)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }),
   );
   contact.rotation.x = -Math.PI / 2;
-  contact.position.set(center.x, bounds.min.y + radius * 0.001, center.z);
+  contact.position.set(center.x, radius * 0.001, center.z);
   contact.userData.noAO = true;
-  scene.add(floor, contact);
+  // Marks the counter plane while parts below it are shown.
+  const grid = new THREE.GridHelper(radius * 3, 12, 0xffffff, 0xffffff);
+  grid.position.set(center.x, 0, center.z);
+  Object.assign(grid.material, { transparent: true, opacity: 0, depthWrite: false });
+  scene.add(floor, contact, grid);
 
   const flows = new THREE.Group();
   flows.userData.noAO = true;
   scene.add(flows);
 
   // Camera and controls
-  const camera = new THREE.PerspectiveCamera(32, container.clientWidth / container.clientHeight, radius * 0.02, radius * 40);
+  const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, radius * 0.02, radius * 40);
   const controls = new OrbitControls(camera, renderer.domElement);
-  Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: radius * 0.15, maxDistance: radius * 9, maxPolarAngle: Math.PI * 0.52, maxTargetRadius: radius * 1.2 });
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: radius * 0.1, maxDistance: radius * 9, maxPolarAngle: Math.PI * 0.52, maxTargetRadius: radius * 1.2 });
   controls.cursor.copy(center);
 
   // Post-processing
@@ -228,7 +254,8 @@ export async function createViewer(container, { modelUrl, components: manifest }
   const ao = new GTAOPass(scene, camera, 1, 1);
   ao.updateGtaoMaterial({ radius: radius * 0.18, distanceExponent: 1.5, thickness: radius * 0.3, scale: 1.2, samples: 16 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-  ao.setSceneClipBox(bounds.clone().expandByScalar(radius * 0.3));
+  ao.setSceneClipBox(full.clone().expandByScalar(radius * 0.3));
+  if (hasBelow) ao.normalMaterial.clippingPlanes = [clip];
   ao._overrideVisibility = function () {
     scene.traverseVisible((o) => {
       if (o.userData.noAO || o.isPoints || o.isLine) { o.visible = false; this._visibilityCache.push(o); }
@@ -255,9 +282,9 @@ export async function createViewer(container, { modelUrl, components: manifest }
     return halfTan * Math.max(0.3, Math.min(h - inset.top - inset.bottom, w - inset.left - inset.right) / h);
   }
 
-  function frame(box, dir = HOME_DIR) {
+  function frame(box, margin = 0.95, dir = HOME_DIR) {
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const dist = Math.max(sphere.radius, radius * 0.45) / Math.sin(Math.atan(freeHalfTan())) * 0.95;
+    const dist = Math.max(sphere.radius, radius * 0.45) / Math.sin(Math.atan(freeHalfTan())) * margin;
     return { position: sphere.center.clone().addScaledVector(dir, dist), target: sphere.center };
   }
 
@@ -277,20 +304,49 @@ export async function createViewer(container, { modelUrl, components: manifest }
   }
   controls.addEventListener('start', () => { tween = null; });
 
+  // Whether `outer` wraps around `inner`, like a boiler around its heating element.
+  const probe = new THREE.Raycaster();
+  const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(v3);
+  const volume = (b) => { const d = b.getSize(new THREE.Vector3()).max(new THREE.Vector3().setScalar(radius * 0.01)); return d.x * d.y * d.z; };
+  function surrounds(outer, p) {
+    const meshes = outer.meshes.map((x) => x.node);
+    const reach = (probe.far = outer.box.getSize(new THREE.Vector3()).length());
+    // Cast inward so single-sided shells are hit too.
+    return axes.filter((d) => {
+      probe.set(p.clone().addScaledVector(d, reach), d.clone().negate());
+      return probe.intersectObjects(meshes, false).length > 0;
+    }).length >= 5;
+  }
+  function encloses(outer, inner) {
+    const shared = outer.box.clone().intersect(inner.box);
+    if (shared.isEmpty() || volume(outer.box) <= volume(inner.box) || volume(shared) < volume(inner.box) * 0.4) return false;
+    if (surrounds(outer, shared.getCenter(new THREE.Vector3()))) return true;
+    // Bent parts can have an empty box center, so also test a point on their surface.
+    const { node } = inner.meshes[0];
+    const pos = node.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += Math.ceil(pos.count / 16)) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+      if (shared.containsPoint(p)) return surrounds(outer, p);
+    }
+    return false;
+  }
+
   // Visibility and highlighting
-  let state = { isVisible: () => true, highlight: new Set() };
+  const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), below: false, stepBelow: false };
   let selected = null;
+  let reveal = 0;
   function apply() {
     for (const [id, c] of components) {
       const lit = state.highlight.has(id);
       c.to.opacity = lit || state.isVisible(c.data) ? 1 : 0;
+      c.to.glass = state.shells.has(id) ? 1 : 0;
       c.to.ghost = state.highlight.size > 0 && !lit && id !== selected ? 1 : 0;
-      c.to.glow = id === selected ? 1.4 : lit ? 0.5 : 0;
+      c.to.glow = id === selected ? 1.4 : lit ? c.lit : 0;
     }
   }
 
   function paint({ cur, meshes }, pulse) {
-    const solid = cur.opacity * (1 - cur.ghost);
+    const solid = cur.opacity * (1 - cur.ghost) * (1 - cur.glass);
     for (const { node, mats } of meshes) {
       node.visible = cur.opacity > 0.01;
       node.castShadow = solid > 0.5;
@@ -299,18 +355,17 @@ export async function createViewer(container, { modelUrl, components: manifest }
         const transparent = base.transparent || solid < 1;
         if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
         m.depthWrite = base.depthWrite && solid > 0.5;
-        m.opacity = base.opacity * cur.opacity * (m.isMeshStandardMaterial ? 1 : 1 - 0.9 * cur.ghost);
+        m.opacity = base.opacity * cur.opacity * (m.isMeshStandardMaterial ? 1 : 1 - 0.85 * Math.max(cur.ghost, cur.glass));
         u.uGhost.value = cur.ghost * cur.opacity;
+        u.uGlass.value = cur.glass;
         u.uGlow.value.setRGB(1, 0.5, 0.15).multiplyScalar(cur.glow * pulse);
       }
     }
   }
 
-  function setFlows(list) {
+  function setFlows(list, viewDist) {
     for (const m of [...flows.children]) { m.geometry.dispose(); m.material.dispose(); flows.remove(m); }
-    // Thinner tubes for close-up steps.
-    const extent = new THREE.Box3().setFromPoints(list.flatMap((f) => f.points.map(v3))).getSize(new THREE.Vector3()).length();
-    const r = THREE.MathUtils.clamp(extent * 0.02, radius * 0.004, radius * 0.014);
+    const r = viewDist * 0.0045; // constant on-screen thickness
     for (const f of list) {
       const curve = new THREE.CatmullRomCurve3(f.points.map(v3), false, 'catmullrom', 0.15);
       const length = curve.getLength();
@@ -330,9 +385,9 @@ export async function createViewer(container, { modelUrl, components: manifest }
     const rect = renderer.domElement.getBoundingClientRect();
     raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
     const of = (n) => components.get(n.userData.component).to;
-    const hits = raycaster.intersectObjects(pickable.filter((n) => of(n).opacity > 0), false);
-    // Prefer solid parts over ghosted ones in front of them.
-    const hit = hits.find((h) => !of(h.object).ghost) ?? hits[0];
+    const hits = raycaster.intersectObjects(pickable.filter((n) => of(n).opacity > 0), false).filter((h) => !hasBelow || clip.distanceToPoint(h.point) >= 0);
+    // Prefer solid parts over see-through ones in front of them.
+    const hit = hits.find((h) => !of(h.object).ghost && !of(h.object).glass) ?? hits.find((h) => !of(h.object).ghost) ?? hits[0];
     return hit?.object.userData.component ?? null;
   }
   let down = null;
@@ -370,16 +425,29 @@ export async function createViewer(container, { modelUrl, components: manifest }
     const pulse = 0.85 + 0.15 * Math.sin(t * 3);
     for (const c of components.values()) {
       let dirty = !c.painted || c.cur.glow > 0;
+      if (!c.painted) renderer.shadowMap.needsUpdate = true;
       for (const key in c.to) {
         const d = c.to[key] - c.cur[key];
         if (d === 0) continue;
+        renderer.shadowMap.needsUpdate = true;
         c.cur[key] = Math.abs(d) < 0.005 ? c.to[key] : c.cur[key] + d * k;
         dirty = true;
       }
       if (dirty) paint(c, pulse);
       c.painted = true;
     }
-    contact.material.opacity += ((state.highlight.size ? 0.3 : 1) - contact.material.opacity) * k;
+    const revealTo = state.below ? 1 : 0;
+    if (reveal !== revealTo) {
+      reveal = Math.abs(revealTo - reveal) < 0.005 ? revealTo : reveal + (revealTo - reveal) * k;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    clip.constant = radius * 0.002 - reveal * full.min.y * 1.05;
+    focusDist.value = camera.position.distanceTo(controls.target);
+    floor.material.opacity += ((state.highlight.size ? 0 : 0.35) * (1 - reveal) - floor.material.opacity) * k;
+    floor.userData.noAO = reveal > 0.5;
+    grid.visible = reveal > 0.01;
+    grid.material.opacity = 0.12 * reveal;
+    contact.material.opacity += ((state.highlight.size ? 0.3 : 1) * (1 - reveal) - contact.material.opacity) * k;
     for (const { material: { uniforms } } of flows.children) {
       uniforms.uTime.value = t;
       uniforms.uReveal.value = reducedMotion ? 1 : Math.min(1, uniforms.uReveal.value + dt / 1.2);
@@ -387,27 +455,51 @@ export async function createViewer(container, { modelUrl, components: manifest }
     composer.render(dt);
   });
 
+  function shotFor(step) {
+    if (step.camera) {
+      const target = v3(step.camera.target);
+      // Authored shots assume a landscape view; back off when the free area is narrower.
+      const position = v3(step.camera.position).sub(target).multiplyScalar(halfTan / freeHalfTan()).add(target);
+      return { position, target };
+    }
+    const box = new THREE.Box3();
+    for (const id of state.highlight) box.union(components.get(id).box);
+    for (const f of step.flows) for (const p of f.points) box.expandByPoint(v3(p));
+    return frame(box.isEmpty() ? bounds : box);
+  }
+
+  function setBelow(below) {
+    state.below = hasBelow && below;
+    controls.cursor.copy(state.below ? full.getCenter(new THREE.Vector3()) : center);
+    controls.maxTargetRadius = state.below ? full.getSize(new THREE.Vector3()).length() * 0.6 : radius * 1.2;
+    controls.maxPolarAngle = Math.PI * (state.below ? 0.9 : 0.52);
+  }
+
   return {
     components: [...components.values()].map((c) => c.data),
     select,
     setInset(next) { inset = next; resize(); },
-    setView({ isVisible, highlight = [], flows: list }) {
-      state = { isVisible, highlight: new Set(highlight.filter((id) => components.has(id))) };
-      apply();
-      if (list) setFlows(list);
-    },
-    home(instant) { flyTo(frame(bounds), instant); },
-    focus(step) {
-      if (step.camera) {
-        const target = v3(step.camera.target);
-        // Authored shots assume a landscape view; back off when the free area is narrower.
-        const position = v3(step.camera.position).sub(target).multiplyScalar(halfTan / freeHalfTan()).add(target);
-        return flyTo({ position, target });
+    // `below` reveals parts under the floor; a step reveals them when its subject reaches down there.
+    setView({ isVisible, step = null, below = false }) {
+      const lit = (step?.components ?? []).filter((id) => components.has(id)).map((id) => components.get(id));
+      if (step !== state.step) {
+        state.step = step;
+        state.highlight = new Set(lit.map((c) => c.data.id));
+        state.shells = new Set(lit.filter((o) => lit.some((i) => i !== o && encloses(o, i))).map((c) => c.data.id));
+        const shot = step && shotFor(step);
+        const dist = shot ? (shot.position.distanceTo(shot.target) * freeHalfTan()) / halfTan : 1;
+        setFlows(step?.flows ?? [], dist);
+        // Small parts get a stronger glow so they stay findable.
+        for (const c of lit) c.lit = THREE.MathUtils.lerp(0.9, 0.5, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.2));
+        state.stepBelow = !!step && (shot.target.y < belowY || lit.some((c) => c.box.min.y < belowY) || step.flows.some((f) => f.points.some((p) => p[1] < belowY)));
       }
-      const box = new THREE.Box3();
-      for (const id of state.highlight) box.union(components.get(id).box);
-      for (const f of step.flows) for (const p of f.points) box.expandByPoint(v3(p));
-      flyTo(frame(box.isEmpty() ? bounds : box));
+      state.isVisible = isVisible;
+      setBelow(step ? state.stepBelow : below);
+      apply();
     },
+    hasBelow,
+    home(instant) { flyTo(frame(bounds), instant); },
+    showAll() { flyTo(frame(full, 1.15)); },
+    focus(step) { flyTo(shotFor(step)); },
   };
 }
