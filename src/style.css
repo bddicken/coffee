@@ -43,7 +43,7 @@ button.primary:hover { background: #fff; }
 #dock { position: fixed; left: 50%; bottom: var(--edge); translate: -50% 0; display: flex; gap: 10px; animation: rise 0.5s ease-out; }
 #views { display: flex; padding: 4px; border-radius: 999px; }
 #views button { color: var(--muted); }
-#views button:hover { color: var(--text); }
+#views button:hover:not([aria-pressed='true']) { color: var(--text); }
 #start { display: flex; align-items: center; gap: 8px; padding: 0 20px 0 17px; border-radius: 999px; }
 #start:hover { background: rgba(50, 44, 40, 0.75); }
 #start svg { width: 11px; fill: var(--accent); }
