@@ -4,21 +4,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createPipeline } from './post.js';
-import { loadSetting, buildSetting, bakeShadow, ENV_PEAK, SHADOW, TOP_TILE } from './setting.js';
+import { loadSetting, buildSetting, buildStudio, bakeShadow, ENV_PEAK, SHADOW, TOP_TILE } from './setting.js';
 import { finishMaterial, WORLD_GRAIN } from './materials.js';
 import { normalizeComponent, resolveLayers } from './data.js';
-import { buildOcclusion } from './occlusion.js';
+import { buildOcclusion, averageColor, triangles, walls, findHidden } from './occlusion.js';
+import { buildFlows } from './flow.js';
+import { LAYER } from './overlay.js';
 import { track, aim, advance, pose, planMotion } from './motion.js';
-
-export const FLOW_STYLES = {
-  cold: { color: '#2f8cff', label: 'Cold water' },
-  hot: { color: '#ff5a36', label: 'Hot water' },
-  coffee: { color: '#d9822b', label: 'Coffee' },
-  steam: { color: '#f2f6ff', label: 'Steam' },
-  heat: { color: '#ffd23f', label: 'Heat' },
-  drain: { color: '#9d8cff', label: 'Drain' },
-};
-export const flowStyle = (type) => FLOW_STYLES[type] ?? { color: '#3cc8a0', label: type };
 
 // Vertical fields of view: about 56 mm on the counter, and the 40° that authored close-ups assume for inspection.
 const FOV = { exterior: 24, inspect: 40 };
@@ -30,9 +22,10 @@ const v3 = (a) => new THREE.Vector3(...a);
 function backdrop() {
   const c = Object.assign(document.createElement('canvas'), { width: 512, height: 512 });
   const g = c.getContext('2d');
-  const grad = g.createRadialGradient(256, 256, 0, 256, 256, 300);
-  grad.addColorStop(0, '#6f6862');
-  grad.addColorStop(1, '#2c2927');
+  const grad = g.createRadialGradient(256, 230, 0, 256, 256, 330);
+  grad.addColorStop(0, '#5d5a58');
+  grad.addColorStop(0.55, '#3b3938');
+  grad.addColorStop(1, '#222120');
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 512);
   const t = new THREE.CanvasTexture(c);
@@ -40,66 +33,50 @@ function backdrop() {
   return t;
 }
 
-// Adds a rim glow for highlighted parts and a neutral x-ray look for ghosted ones.
-const focusDist = { value: 1 };
+// Lights parts with the café or the studio and lets them fade.
 function patchMaterial(material, env) {
-  const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 }, uGlass: { value: 0 }, uFade: { value: 1 }, uFocus: focusDist };
+  const u = { uFade: { value: 1 } };
   if (!material.isMeshStandardMaterial) return u;
   const grain = material.userData.worldGrain ? WORLD_GRAIN : '';
-  const clear = material.userData.seeThrough;
+  const clear = material.userData.seeThrough, milky = material.userData.milky ?? 0;
   // One premultiplied program serves solid and fading parts alike, so the first fade never stalls on a compile.
   const shared = !clear && !material.transparent && !material.alphaTest && !material.transmission;
   if (shared) Object.assign(material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  material.customProgramCacheKey = () => `part${grain ? 'g' : ''}${clear ? material.opacity : ''}${shared ? 's' : ''}`;
+  material.customProgramCacheKey = () => `part${grain ? 'g' : ''}${clear ? `c${milky}` : ''}${shared ? 's' : ''}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, env.uniforms);
-    shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost, uGlass, uFade, uFocus;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform float uFade;\n' + shader.fragmentShader
       .replace('#include <envmap_physical_pars_fragment>', env.chunk)
-      .replace('#include <lights_physical_fragment>', grain + '\n#include <lights_physical_fragment>')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, uGlow, clamp(uGlow.r - 0.3, 0.0, 1.0) * 0.6);
-        totalEmissiveRadiance += uGlow * (0.1 + 1.2 * rim * rim * rim);`)
+      // Widen highlights where normals vary within a pixel, which calms shimmer in motion.
+      .replace('#include <lights_physical_fragment>', grain + '\n' + THREE.ShaderChunk.lights_physical_fragment
+        .replace('float geometryRoughness = max( max( dxy.x, dxy.y ), dxy.z );',
+          'vec3 dpx = max( abs( dFdx( normal ) ), abs( dFdy( normal ) ) );\nfloat geometryRoughness = max( max( max( dxy.x, dxy.y ), dxy.z ), min( 0.25, 0.6 * max( max( dpx.x, dpx.y ), dpx.z ) ) );'))
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        // The environment map carries the highlights; the key light only models diffuse surfaces.
-        reflectedLight.directSpecular = vec3(0.0);
+        // The environment map carries the highlights; the key light mostly models diffuse surfaces.
+        reflectedLight.directSpecular *= uStudio * 0.35;
         #ifdef USE_CLEARCOAT
-        clearcoatSpecularDirect = vec3(0.0);
-        #endif`)
+        clearcoatSpecularDirect *= uStudio * 0.35;
+        #endif
+        if (uStudio > 0.0 && uOcclusion > 0.0) {
+          // Light falls off inside the crowded frame.
+          vec3 wn = transformDirectionByInverseViewMatrix(nonPerturbedNormal, viewMatrix);
+          vec3 wp = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+          float crowd = textureLod(tOcc, occUv(wp + wn * OCC_CELL * 5.0), 3.0).r + textureLod(tOcc, occUv(wp + wn * OCC_CELL * 12.0 + vec3(0.0, OCC_CELL * 6.0, 0.0)), 3.5).r;
+          float open = mix(1.0, clamp(1.3 - crowd * 4.0, 0.3, 1.0), uStudio * uOcclusion);
+          reflectedLight.indirectDiffuse *= open;
+          reflectedLight.indirectSpecular *= mix(1.0, open, 0.6);
+        }`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        ${shared ? 'gl_FragColor.a = 1.0;' : ''}
-        ${clear ? `vec3 spec = reflectedLight.indirectSpecular;
+        ${shared ? 'gl_FragColor = vec4(gl_FragColor.rgb * uFade, uFade);' : ''}
+        ${clear ? `vec3 spec = reflectedLight.indirectSpecular + reflectedLight.directSpecular;
+        float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
         float shown = uFade;
-        gl_FragColor = vec4(max(gl_FragColor.rgb - spec, 0.0) * gl_FragColor.a + spec * shown, mix(gl_FragColor.a, shown, rim * rim * rim * rim * 0.6));` : ''}
-        gl_FragColor = mix(gl_FragColor, vec4(gl_FragColor.rgb * 1.2 + uGlow * 0.4 + 0.08, gl_FragColor.a * (0.14 + 0.6 * rim * rim)), uGlass);
-        // Fade ghosts between the camera and the subject so close-ups stay clear.
-        float depthFade = smoothstep(0.45, 0.95, length(vViewPosition) / uFocus);
-        gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), (0.01 + 0.1 * rim * rim) * mix(0.15, 1.0, depthFade)), uGhost);
-        ${clear ? 'gl_FragColor.rgb *= mix(1.0, gl_FragColor.a, max(uGhost, uGlass));' : ''}
-        ${shared ? 'gl_FragColor.a *= uFade; gl_FragColor.rgb *= gl_FragColor.a;' : ''}`);
+        ${milky ? `// Thicker-looking toward the silhouette, where the view crosses more wall.
+        gl_FragColor.a = mix(gl_FragColor.a, shown, ${milky.toFixed(2)} * 0.45 * rim * rim);
+        gl_FragColor.rgb += diffuseColor.rgb * ${milky.toFixed(2)} * 0.12;` : ''}
+        gl_FragColor = vec4(max(gl_FragColor.rgb - spec, 0.0) * gl_FragColor.a + spec * shown, mix(gl_FragColor.a, shown, rim * rim * rim * rim * 0.6));` : ''}`);
   };
   return u;
-}
-
-function flowMaterial(color, length, xray) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uLength: { value: length }, uAlpha: { value: xray ? 0.8 : 1 }, uReveal: { value: 0 } },
-    vertexShader: `varying vec2 vUv; varying float vFacing;
-      void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vFacing = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
-        gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uTime, uLength, uAlpha, uReveal; varying vec2 vUv; varying float vFacing;
-      void main() {
-        if (vUv.x > uReveal) discard;
-        float d = fract(vUv.x * uLength - uTime * 1.4);
-        float pulse = smoothstep(0.05, 0.6, d) * (1.0 - smoothstep(0.62, 0.72, d));
-        vec3 col = mix(uColor * 0.6, uColor * 1.3 + 0.12, pulse) * mix(0.25, 1.1, smoothstep(0.1, 0.8, vFacing));
-        gl_FragColor = vec4(col, uAlpha * mix(0.6, 1.0, pulse));
-      }`,
-    transparent: true,
-    depthTest: !xray,
-    depthWrite: false,
-  });
 }
 
 export async function createViewer(container, { modelUrl, components: manifest, layers = [] }, { onSelect, onProgress }) {
@@ -137,7 +114,8 @@ export async function createViewer(container, { modelUrl, components: manifest, 
   const scene = new THREE.Scene();
   const { meta } = assets;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const probe = pmrem.fromEquirectangular(assets.env).texture;
+  const probeTarget = pmrem.fromEquirectangular(assets.env), probe = probeTarget.texture;
+  const studioEnv = buildStudio(pmrem, probeTarget.width);
   pmrem.dispose();
   assets.env.dispose();
   const studio = backdrop();
@@ -158,25 +136,49 @@ export async function createViewer(container, { modelUrl, components: manifest, 
 
   const f = (n) => n.toFixed(4);
   const vec = (a) => `vec3(${a.map(f).join(', ')})`;
-  const occ = buildOcclusion(model, bounds);
+  const byId = new Map(manifest.map((c) => [c.id, c]));
+  const shellsOf = (list) => resolveLayers(layers, list).filter((l) => l.shell).map((l) => l.id);
+  const idOf = (node) => {
+    const isGltfNode = gltf.parser.associations.get(node)?.nodes !== undefined;
+    const name = node.userData.name ?? node.name;
+    return isGltfNode && (node.userData.id ?? (byId.has(name) ? name : null));
+  };
+  const [outermost] = shellsOf(manifest);
+  const isOuter = (o) => {
+    for (; o; o = o.parent) { const id = idOf(o); if (id) return (byId.get(id)?.layer ?? o.userData.layer) === outermost; }
+    return false;
+  };
+  const occ = buildOcclusion(model, bounds, 80, isOuter);
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const shadow = bakeShadow(renderer, model, bounds, keyDir);
   const setting = buildSetting(assets, { envMap: probe, aniso: maxAniso, shadow });
   const env = {
-    uniforms: { uOcclusion: { value: 1 }, tOcc: { value: occ.texture }, ...setting.counter },
-    chunk: `uniform float uOcclusion; uniform highp sampler3D tOcc; uniform sampler2D tShadow, tTop; uniform vec4 uShadowRect, uCounter;\n` + THREE.ShaderChunk.envmap_physical_pars_fragment
-      .replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI * envMapColor.rgb * envMapIntensity * 1.15;')
+    uniforms: { uOcclusion: { value: 1 }, tOcc: { value: occ.texture }, uStudio: { value: 0 }, tStudio: { value: studioEnv }, ...setting.counter },
+    chunk: `uniform float uOcclusion, uStudio; uniform highp sampler3D tOcc; uniform samplerCube tStudio; uniform sampler2D tShadow, tTop; uniform vec4 uShadowRect, uCounter;
+      const float OCC_CELL = ${occ.cell.toFixed(5)};
+      vec3 occUv(vec3 p) { return (p - ${vec(occ.origin.toArray())}) / ${vec(occ.extent.toArray())}; }
+      #ifdef ENVMAP_TYPE_PMREM
+      // Blends from the café to the studio; both come back at their final strength.
+      vec3 envAt(vec3 d, float lod) {
+        vec3 c = uStudio < 1.0 ? textureLod(envMap, d, lod).rgb * envMapIntensity : vec3(0.0);
+        return uStudio > 0.0 ? mix(c, textureLod(tStudio, d, lod).rgb * 1.6, uStudio) : c;
+      }
+      #endif
+` + THREE.ShaderChunk.envmap_physical_pars_fragment
+      .replace('vec4 envMapColor = textureLod( envMap, envMapRotation * worldNormal, ENVMAP_MAX_LOD );', 'vec3 envMapColor = envAt( envMapRotation * worldNormal, ENVMAP_MAX_LOD );')
+      .replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI * envMapColor * mix(1.15, 1.0, uStudio);')
+      .replace('vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', 'vec3 envMapColor = envAt( envMapRotation * reflectVec, roughnessToMip( roughness ) );')
       .replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
         `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
         vec3 wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
         // March the occupancy grid to find where the body blocks its own reflections.
         float blocked = 0.0, tone = 0.0;
         if ( uOcclusion > 0.0 ) {
-          const float CELL = ${occ.cell.toFixed(5)};
-          vec3 o = wp + transformDirectionByInverseViewMatrix( normal, viewMatrix ) * CELL * 2.5 - ${vec(occ.origin.toArray())};
+          const float CELL = OCC_CELL;
+          vec3 o = wp + transformDirectionByInverseViewMatrix( normal, viewMatrix ) * CELL * 2.5;
           float t = CELL * 0.5;
           for ( int i = 0; i < 20; i ++ ) {
-            vec3 q = ( o + reflectVec * t ) / ${vec(occ.extent.toArray())};
+            vec3 q = occUv( o + reflectVec * t );
             if ( any( lessThan( q, vec3( 0.0 ) ) ) || any( greaterThan( q, vec3( 1.0 ) ) ) ) break;
             float lod = clamp( log2( t / CELL * ( 0.15 + roughness * 1.5 ) ), 1.0, 3.5 );
             vec2 s = textureLod( tOcc, q, lod ).rg;
@@ -189,12 +191,12 @@ export async function createViewer(container, { modelUrl, components: manifest, 
         // Downward rays that land on the countertop pick up its color, mixed with the room its finish mirrors.
         vec3 top = vec3( 0.0 );
         float onCounter = 0.0;
-        if ( uOcclusion > 0.0 && reflectVec.y < 0.0 && wp.y > 0.0 ) {
+        if ( uOcclusion > 0.0 && uStudio < 1.0 && reflectVec.y < 0.0 && wp.y > 0.0 ) {
           float d = wp.y / max( -reflectVec.y, 1e-3 );
           vec2 h = wp.xz + reflectVec.xz * d;
           vec2 edge = min( h - uCounter.xy, uCounter.zw - h );
           float soft = 0.01 + d * ( 0.1 + roughness * 0.6 );
-          onCounter = 0.45 * smoothstep( -soft, soft, min( edge.x, edge.y ) );
+          onCounter = 0.45 * smoothstep( -soft, soft, min( edge.x, edge.y ) ) * ( 1.0 - uStudio );
           vec2 sh = textureLod( tShadow, ( h - uShadowRect.xy ) * uShadowRect.zw, 0.0 ).rg;
           vec3 albedo = textureLod( tTop, h / ${TOP_TILE.toFixed(2)}, 3.0 + log2( 1.0 + d * roughness * 400.0 ) ).rgb;
           top = mix( vec3( dot( albedo, vec3( 0.33 ) ) ), albedo, 0.45 ) * 1.6 * ${SHADOW};
@@ -204,8 +206,8 @@ export async function createViewer(container, { modelUrl, components: manifest, 
         reflectVec = normalize( reflectVec * ${f(radius * 1.6)} + rel * min( 1.0, ${f(radius)} / max( length( rel ), 1e-4 ) ) );`)
       .replace('return envMapColor.rgb * envMapIntensity;', `
         // shortcut: blocked rays bounce upward off an assumed horizontal surface, trace a real second bounce if recesses look flat.
-        vec3 bounce = textureLod( envMap, normalize( vec3( reflectVec.x, abs( reflectVec.y ) + 0.25, reflectVec.z ) ), roughnessToMip( max( roughness, 0.4 ) ) ).rgb;
-        return mix( mix( envMapColor.rgb * envMapIntensity, top, onCounter ), bounce * tone * 0.9 * envMapIntensity, blocked * 0.8 );`),
+        vec3 bounce = envAt( normalize( vec3( reflectVec.x, abs( reflectVec.y ) + 0.25, reflectVec.z ) ), roughnessToMip( max( roughness, 0.4 ) ) );
+        return mix( mix( envMapColor, top, onCounter ), bounce * tone * 0.9, blocked * 0.8 * uOcclusion );`),
   };
   const finished = new Map();
   let glazed = false;
@@ -221,18 +223,15 @@ export async function createViewer(container, { modelUrl, components: manifest, 
   };
 
   // Components
-  const byId = new Map(manifest.map((c) => [c.id, c]));
   const components = new Map();
   const pickable = [];
   (function walk(node, owner) {
-    const isGltfNode = gltf.parser.associations.get(node)?.nodes !== undefined;
-    const name = node.userData.name ?? node.name;
-    const id = isGltfNode && (node.userData.id ?? (byId.has(name) ? name : null));
+    const id = idOf(node);
     if (id) {
       owner = components.get(id);
       if (!owner) {
         const data = byId.get(id) ?? normalizeComponent({ id, layer: node.userData.layer, system: node.userData.system });
-        owner = { data, layer: data.layer, meshes: [], roots: [], box: new THREE.Box3(), shown: track(1), cur: { opacity: 1, ghost: 0, glass: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glass: 0, glow: 0 } };
+        owner = { data, layer: data.layer, meshes: [], roots: [], box: new THREE.Box3(), shown: track(1), cur: { ghost: 0, glass: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glass: 0, glow: 0 }, carry: 0 };
         components.set(id, owner);
       }
       if (!owner.roots.some((r) => r.node === node.parent)) owner.roots.push({ node, home: node.position.clone() });
@@ -241,6 +240,7 @@ export async function createViewer(container, { modelUrl, components: manifest, 
       node.castShadow = node.receiveShadow = true;
       if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
       const crosses = hasBelow && meshBox.setFromObject(node).min.y < belowY;
+      const tint = averageColor([node.material].flat()[0]).clone();
       const mats = [node.material].flat().map((src) => {
         const m = finish(src, !!node.geometry.attributes.uv).clone();
         m.forceSinglePass = true;
@@ -251,6 +251,9 @@ export async function createViewer(container, { modelUrl, components: manifest, 
       node.material = Array.isArray(node.material) ? mats.map((x) => x.m) : mats[0].m;
       if (owner) {
         node.userData.component = owner.data.id;
+        // Shells keep a hint of their own color, lifted so dark plastics still read.
+        tint.lerp(new THREE.Color(0.75, 0.78, 0.82), 0.45);
+        node.userData.overlay = { ghost: 0, glass: 0, mark: 0, carry: 0, tint: tint.multiplyScalar(0.8 / Math.max(tint.r, tint.g, tint.b, 0.05)) };
         owner.meshes.push({ node, mats });
         owner.box.expandByObject(node);
         pickable.push(node);
@@ -259,7 +262,7 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     for (const child of node.children) walk(child, owner);
   })(model, null);
   for (const c of manifest) if (!components.has(c.id)) console.warn(`Component "${c.id}" is in the manifest but not in the model`);
-  const shells = resolveLayers(layers, [...components.values()].map((c) => c.data)).filter((l) => l.shell).map((l) => l.id);
+  const shells = shellsOf([...components.values()].map((c) => c.data));
   for (const c of components.values()) {
     c.panel = shells.includes(c.layer);
     c.outer = c.layer === shells[0];
@@ -272,13 +275,19 @@ export async function createViewer(container, { modelUrl, components: manifest, 
   shadow.update();
   scene.add(setting.group);
   // Marks the counter plane while parts below it are shown.
-  const grid = new THREE.GridHelper(radius * 3, 12, 0xffffff, 0xffffff);
+  const grid = new THREE.Mesh(new THREE.PlaneGeometry(radius * 5, radius * 5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { uAlpha: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vP; void main() { vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uAlpha; varying vec2 vP;
+      void main() {
+        vec2 g = abs(fract(vP * 10.0 - 0.5) - 0.5) / fwidth(vP * 10.0);
+        float line = 1.0 - min(min(g.x, g.y), 1.0);
+        float fall = 1.0 - smoothstep(0.2, 1.0, length(vP));
+        gl_FragColor = vec4(vec3(0.8), (line * 0.1 + 0.025) * fall * uAlpha);
+      }`,
+  }));
   grid.position.set(center.x, 0, center.z);
-  Object.assign(grid.material, { transparent: true, opacity: 0, depthWrite: false });
   scene.add(grid);
-
-  const flows = new THREE.Group();
-  scene.add(flows);
 
   // Camera and controls
   const camera = new THREE.PerspectiveCamera(FOV.exterior, container.clientWidth / container.clientHeight, radius * 0.03, Math.max(radius * 40, 30));
@@ -319,16 +328,20 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     return halfTan * Math.max(0.3, Math.min(h - inset.top - inset.bottom, w - inset.left - inset.right) / h);
   }
 
+  const corners = (box) => Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
   function frame(box, margin = 1.25, dir = HOME_DIR) {
-    const target = box.getCenter(new THREE.Vector3());
+    return fit(corners(box), box.getCenter(new THREE.Vector3()), margin, dir, radius * 0.45);
+  }
+  // Closest camera along `dir` at which every point fits the free area.
+  function fit(points, target, margin, dir, least) {
     const w = container.clientWidth, h = container.clientHeight;
     const tanY = halfTan * Math.max(0.3, (h - inset.top - inset.bottom) / h);
     const tanX = halfTan * Math.max(0.3 * w / h, (w - inset.left - inset.right) / h);
     const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right);
-    // Closest distance at which every corner of the box fits the free area.
-    let dist = (radius * 0.45) / Math.sin(Math.atan(freeHalfTan()));
-    for (let i = 0; i < 8; i++) {
-      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
+    let dist = least / Math.sin(Math.atan(freeHalfTan()));
+    const p = new THREE.Vector3();
+    for (const q of points) {
+      p.subVectors(q, target);
       dist = Math.max(dist, p.dot(dir) + margin * Math.max(Math.abs(p.dot(right)) / tanX, Math.abs(p.dot(up)) / tanY));
     }
     return { position: target.clone().addScaledVector(dir, dist), target };
@@ -348,41 +361,55 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     const to = new THREE.Spherical().setFromVector3(position.clone().sub(target));
     to.radius *= halfTan / SHOT_TAN;
     to.theta = from.theta + THREE.MathUtils.euclideanModulo(to.theta - from.theta + Math.PI, Math.PI * 2) - Math.PI;
-    tween = { t: 0, from, to, fromTarget: controls.target.clone(), toTarget: target.clone() };
+    // Longer trips take longer and pull back on the way, so the viewer keeps their bearings.
+    const hop = controls.target.distanceTo(target) / Math.min(from.radius, to.radius);
+    const turn = Math.abs(to.theta - from.theta) + Math.abs(to.phi - from.phi);
+    tween = {
+      t: 0, from, to, fromTarget: controls.target.clone(), toTarget: target.clone(),
+      seconds: THREE.MathUtils.clamp(1.1 + hop * 0.25 + turn * 0.3, 1.2, 2),
+      lift: Math.min(0.5, Math.max(0, hop - 0.5) * 0.25),
+    };
   }
   controls.addEventListener('start', () => { tween = null; });
 
-  // Whether `outer` wraps around `inner`, like a boiler around its heating element.
-  const feeler = new THREE.Raycaster();
-  const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(v3);
   const volume = (b) => { const d = b.getSize(new THREE.Vector3()).max(new THREE.Vector3().setScalar(radius * 0.01)); return d.x * d.y * d.z; };
-  function surrounds(outer, p) {
-    const meshes = outer.meshes.map((x) => x.node);
-    const reach = (feeler.far = outer.box.getSize(new THREE.Vector3()).length());
-    // Cast inward so single-sided shells are hit too.
-    return axes.filter((d) => {
-      feeler.set(p.clone().addScaledVector(d, reach), d.clone().negate());
-      return feeler.intersectObjects(meshes, false).length > 0;
-    }).length >= 5;
+  // Runs `fn` with a part's meshes back at rest, wherever its animation has carried them.
+  function atRest(c, fn) {
+    const now = c.roots.map((r) => r.node.position.clone());
+    for (const r of c.roots) { r.node.position.copy(r.home); r.node.updateMatrixWorld(true); }
+    const out = fn(c.meshes.map((x) => x.node));
+    c.roots.forEach((r, i) => { r.node.position.copy(now[i]); r.node.updateMatrixWorld(true); });
+    return out;
   }
+  const surrounds = (outer, p, sides = 5) => walls((outer.tris ??= atRest(outer, triangles)), p) >= sides;
+  // Whether `outer` wraps around `inner`, like a boiler around its heating element.
+  const enclosed = new Map();
   function encloses(outer, inner) {
+    const key = `${outer.data.id}>${inner.data.id}`;
+    if (!enclosed.has(key)) enclosed.set(key, wraps(outer, inner));
+    return enclosed.get(key);
+  }
+  function wraps(outer, inner) {
     const shared = outer.box.clone().intersect(inner.box);
     if (shared.isEmpty() || volume(outer.box) <= volume(inner.box) || volume(shared) < volume(inner.box) * 0.4) return false;
     if (surrounds(outer, shared.getCenter(new THREE.Vector3()))) return true;
     // Bent parts can have an empty box center, so also test a point on their surface.
-    const { node } = inner.meshes[0];
-    const pos = node.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i += Math.ceil(pos.count / 16)) {
-      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
-      if (shared.containsPoint(p)) return surrounds(outer, p);
-    }
-    return false;
+    const p = samples(inner).find((q) => shared.containsPoint(q));
+    return !!p && surrounds(outer, p);
+  }
+  // A sparse set of points on a part's surface.
+  function samples(c) {
+    return (c.samples ??= atRest(c, (meshes) => meshes.flatMap(({ geometry: { attributes: { position: pos } }, matrixWorld }) => {
+      const out = [], stride = Math.max(1, Math.floor(pos.count / 48));
+      for (let i = 0; i < pos.count; i += stride) out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(matrixWorld));
+      return out;
+    })));
   }
 
   // Visibility and highlighting
-  const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), below: false, stepBelow: false, inspect: false };
+  const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), carriers: new Set(), below: false, stepBelow: false, inspect: false };
   let selected = null;
-  let reveal = 0, started = false;
+  let reveal = 0, started = false, culling = false;
   function apply() {
     needsRender = true;
     for (const [id, c] of components) {
@@ -391,10 +418,11 @@ export async function createViewer(container, { modelUrl, components: manifest, 
       // Outer layers leave first and return last.
       const lag = c.panel ? (c.outer ? 0 : 0.25) + c.order * 0.3 : 0.1 + c.order * 0.25;
       aim(c.shown, c.to.opacity, c.to.opacity ? Math.max(0, 0.45 - lag) : lag);
-      // In the café the assembled machine stays solid; highlights only glow.
+      // In the café the assembled machine stays solid; highlights only get an outline.
       c.to.glass = state.inspect && state.shells.has(id) ? 1 : 0;
       c.to.ghost = state.inspect && state.highlight.size > 0 && !lit && id !== selected ? 1 : 0;
-      c.to.glow = id === selected ? 1.4 : lit ? c.lit : 0;
+      c.to.glow = id === selected ? 1 : lit ? c.lit : 0;
+      c.carry = state.carriers.has(id) ? 1 : 0;
       // Parts arriving from nothing start in their final look.
       if (!started || c.shown.v === 0) Object.assign(c.cur, c.to);
       if (!started) c.shown.v = c.shown.to;
@@ -404,42 +432,54 @@ export async function createViewer(container, { modelUrl, components: manifest, 
   }
 
   const shift = new THREE.Vector3();
-  function paint({ cur, shown, meshes, roots, offset, panel }, pulse) {
+  const bit = (on, layer) => (on ? 1 << layer : 0);
+  function paint({ cur, shown, meshes, roots, offset, panel, carry }) {
     const { away, opacity } = pose(shown.v, panel);
-    cur.opacity = opacity;
     for (const r of roots) r.node.position.copy(r.home).add(shift.copy(offset).multiplyScalar(away).applyMatrix3(r.toLocal));
     const solid = opacity * (1 - cur.ghost) * (1 - cur.glass);
+    const veil = cur.ghost > 0 || cur.glass > 0;
+    const mask = bit(solid > 0.01, 0) | bit(cur.ghost > 0.01, LAYER.ghost) | bit(cur.glass > 0.01, LAYER.glass) | bit(cur.glow > 0.01 || carry, LAYER.mark);
     for (const { node, mats } of meshes) {
       node.visible = opacity > 0.01;
+      node.layers.mask = culling && node.userData.culled ? mask & ~1 : mask;
       node.castShadow = solid > 0.5;
+      Object.assign(node.userData.overlay, { ghost: cur.ghost * opacity, glass: cur.glass * opacity * (1 - cur.ghost), mark: cur.glow * opacity * (1 - cur.glass), carry: carry * opacity });
       for (const { m, u, shared, ...base } of mats) {
         const transparent = base.transparent || solid < 1;
         if (m.transparent !== transparent) { m.transparent = transparent; if (!shared) m.needsUpdate = true; }
-        // Fading parts keep hiding their own insides.
-        m.depthWrite = base.depthWrite && (1 - cur.ghost) * (1 - cur.glass) > 0.5 && opacity > 0.2;
-        m.opacity = shared ? base.opacity : base.opacity * opacity * (m.isMeshStandardMaterial ? 1 : 1 - 0.85 * Math.max(cur.ghost, cur.glass));
-        u.uFade.value = opacity;
-        u.uGhost.value = cur.ghost * (shared ? 1 : opacity);
-        u.uGlass.value = cur.glass;
-        u.uGlow.value.setRGB(1, 0.5, 0.15).multiplyScalar(cur.glow * pulse);
+        // Fading parts keep hiding their own insides, unless their see-through stand-in is taking over.
+        m.depthWrite = base.depthWrite && !veil && opacity > 0.2;
+        m.opacity = shared ? base.opacity : base.opacity * solid;
+        u.uFade.value = solid;
       }
     }
   }
+  function syncOverlay() {
+    const a = post.overlay.active;
+    a.flow = !!flows;
+    let all = 0;
+    for (const n of pickable) if (n.visible) all |= n.layers.mask;
+    a.ghost = !!(all & (1 << LAYER.ghost)); a.glass = !!(all & (1 << LAYER.glass)); a.mark = !!(all & (1 << LAYER.mark));
+  }
 
-  function setFlows(list, viewDist) {
-    for (const m of [...flows.children]) { m.geometry.dispose(); m.material.dispose(); flows.remove(m); }
-    const r = viewDist * 0.0045; // constant on-screen thickness
-    for (const f of list) {
-      const curve = new THREE.CatmullRomCurve3(f.points.map(v3), false, 'catmullrom', 0.15);
-      const length = curve.getLength();
-      const geo = new THREE.TubeGeometry(curve, Math.min(600, Math.max(32, Math.ceil(length / r))), r, 10);
-      const { color } = flowStyle(f.type);
-      for (const xray of [true, false]) {
-        const mesh = new THREE.Mesh(geo, flowMaterial(color, length / (r * 9), xray));
-        mesh.renderOrder = xray ? 10 : 11;
-        flows.add(mesh);
-      }
-    }
+  let flows = null, flowTime = 0;
+  function setFlows(list) {
+    flows?.dispose();
+    // Glow copies each heater's placement, so take it at rest.
+    const meshesOf = (id) => (components.has(id) ? atRest(components.get(id), (ms) => ms.map((m) => ({ geometry: m.geometry, matrixWorld: m.matrixWorld.clone() }))) : []);
+    flows = list.length ? buildFlows(list, post.overlay.shared, meshesOf, (id) => state.shells.has(id)) : null;
+    if (flows) scene.add(flows.group);
+    // Let the camera get most of the way there first.
+    flowTime = reducedMotion ? 30 : -0.7;
+  }
+
+  // Whether a part is little more than the tube around a flow.
+  function isTube(id, f) {
+    const c = components.get(id);
+    if (!c) return false;
+    const pts = samples(c), path = f.points.map(v3), seg = new THREE.Line3(), q = new THREE.Vector3();
+    const near = pts.filter((p) => path.some((b, i) => i && seg.set(path[i - 1], b).closestPointToPoint(p, true, q).distanceTo(p) < f.diameter * 1.5));
+    return near.length > pts.length * 0.7;
   }
 
   // Picking
@@ -480,6 +520,9 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     controls.maxDistance = (radius * 9 * SHOT_TAN) / lensTan;
     setting.group.visible = k === 0;
     post.dissolve(k);
+    env.uniforms.uStudio.value = k;
+    key.intensity = 1.2 + 0.6 * k;
+    key.shadow.intensity = 0.6 + 0.2 * k;
     // f/2.8 on a 24 mm tall sensor, in units of the largest blur (2% of the frame height).
     const focal = 0.012 / lensTan;
     aperture = ((focal * focal) / 2.8 / 0.024 / 2 / 0.02) * (1 - k);
@@ -508,7 +551,7 @@ export async function createViewer(container, { modelUrl, components: manifest, 
   function aimFocus() {
     const { uMeter, uRange, uBand, uBody } = post.focus;
     camera.updateMatrixWorld();
-    const dist = focusDist.value;
+    const dist = camera.position.distanceTo(controls.target);
     subject.makeEmpty();
     if (selected) subject.copy(components.get(selected).box);
     else for (const id of state.highlight) subject.union(components.get(id).box);
@@ -561,9 +604,11 @@ export async function createViewer(container, { modelUrl, components: manifest, 
       project(); busy = true;
     }
     if (tween) {
-      tween.t = Math.min(1, tween.t + Math.min(dt, 0.1) / 1.3);
+      tween.t = Math.min(1, tween.t + Math.min(dt, 0.1) / tween.seconds);
       const k = ease(tween.t), { from, to } = tween;
-      sph.set((THREE.MathUtils.lerp(from.radius, to.radius, k) * SHOT_TAN) / lensTan, THREE.MathUtils.lerp(from.phi, to.phi, k), THREE.MathUtils.lerp(from.theta, to.theta, k));
+      // Zoom evenly in log space.
+      const r = from.radius * (to.radius / from.radius) ** k * (1 + tween.lift * Math.sin(Math.PI * k));
+      sph.set((r * SHOT_TAN) / lensTan, THREE.MathUtils.lerp(from.phi, to.phi, k), THREE.MathUtils.lerp(from.theta, to.theta, k));
       controls.target.lerpVectors(tween.fromTarget, tween.toTarget, k);
       camera.position.setFromSpherical(sph).add(controls.target);
       if (tween.t === 1) tween = null;
@@ -574,17 +619,18 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     lastView.copy(camera.matrixWorld);
 
     const k = reducedMotion ? 1 : 1 - Math.exp(-tick * 7);
-    const pulse = 0.85 + 0.15 * Math.sin(t * 3);
+    let repainted = false;
     for (const c of components.values()) {
-      let dirty = !c.painted || c.cur.glow > 0;
+      let dirty = !c.painted;
       if (advance(c.shown, tick, c.panel ? 0.9 : 0.6)) { dirty = settling = shadowDirty = castersDirty = true; }
       for (const key of ['ghost', 'glass', 'glow']) {
         const d = c.to[key] - c.cur[key];
         if (d === 0) continue;
         c.cur[key] = Math.abs(d) < 0.005 ? c.to[key] : c.cur[key] + d * k;
-        dirty = settling = shadowDirty = true;
+        dirty = settling = true;
+        if (key !== 'glow') shadowDirty = true;
       }
-      if (dirty) { paint(c, pulse); busy = true; }
+      if (dirty) { paint(c); busy = repainted = true; }
       c.painted = true;
     }
     // Parts under the counter wait until the counter has mostly dissolved.
@@ -593,7 +639,9 @@ export async function createViewer(container, { modelUrl, components: manifest, 
       reveal = Math.abs(revealTo - reveal) < 0.005 ? revealTo : reveal + (revealTo - reveal) * (revealTo ? k : Math.min(1, k * 2));
       settling = shadowDirty = busy = true;
     }
-    busy ||= flows.children.length > 0;
+    if (repainted) syncOverlay();
+    const flowing = !!flows && !reducedMotion;
+    if (flowing) flowTime += Math.min(raw, 0.1);
     // Keep drawing until the focus has settled.
     if (busy || needsRender) refocus = aperture > 0 && !reducedMotion ? 1 : 0;
     else if (refocus > 0) { refocus -= tick; busy = true; }
@@ -608,7 +656,9 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     if (want !== scale) { scale = want; resize(); }
     rendered = busy || needsRender;
     if (!rendered) {
-      if (want === scale && post.settling) post.render(true);
+      if (flowing) flows.update(flowTime);
+      if (post.settling) post.render(true);
+      else if (flowing) post.refresh();
       return;
     }
     needsRender = false;
@@ -616,35 +666,75 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     // Shadows of a dense model are costly, so follow moving parts at a lower rate and settle when they stop.
     sinceShadow += raw;
     if (shadowDirty && (!settling || sinceShadow > 0.1)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; sinceShadow = 0; }
-    if (castersDirty && !settling && !state.inspect) { shadow.update(); castersDirty = false; }
+    if (castersDirty && !settling && !state.inspect) {
+      for (const n of pickable) n.layers.enable(0);
+      shadow.update(); castersDirty = false;
+      for (const c of components.values()) paint(c);
+    }
     clip.constant = radius * 0.002 - reveal * full.min.y * 1.05;
-    focusDist.value = camera.position.distanceTo(controls.target);
+    post.overlay.shared.uDist.value = camera.position.distanceTo(controls.target);
+    post.overlay.shared.uClipY.value = hasBelow ? -clip.constant : -1e9;
     grid.visible = reveal > 0.01;
-    grid.material.opacity = 0.12 * reveal;
+    grid.material.uniforms.uAlpha.value = reveal;
     if (aperture > 0) {
       aimFocus();
       post.focus.uEase.value = snapFocus || reducedMotion || blend.v !== blend.to ? 1 : 1 - Math.exp(-tick * 7);
       snapFocus = false;
     } else snapFocus = true;
     setting.update(camera.position);
-    for (const { material: { uniforms } } of flows.children) {
-      uniforms.uTime.value = t;
-      uniforms.uReveal.value = reducedMotion ? 1 : Math.min(1, uniforms.uReveal.value + dt / 1.2);
-    }
+    flows?.update(flowTime);
     post.render();
   });
 
+  // Directions tried when a step names no camera, in order of preference.
+  const ANGLES = [[0.5, 0.4, 1], [-0.5, 0.4, 1], [0.9, 0.35, 0.6], [-0.9, 0.35, 0.6], [0.15, 0.3, 1], [0.6, 0.8, 0.7], [-0.6, 0.8, 0.7]].map((d) => v3(d).normalize());
   function shotFor(step) {
     if (step.camera) {
       const target = v3(step.camera.target);
-      // Authored shots assume a landscape view; back off when the free area or the lens is narrower.
+      // Authored shots assume a square view; back off when the free area or the lens is narrower.
       const position = v3(step.camera.position).sub(target).multiplyScalar(SHOT_TAN / freeHalfTan()).add(target);
       return { position, target };
     }
-    const box = new THREE.Box3();
-    for (const id of state.highlight) box.union(components.get(id).box);
-    for (const f of step.flows) for (const p of f.points) box.expandByPoint(v3(p));
-    return frame(box.isEmpty() ? bounds : box);
+    const path = [];
+    for (const f of step.flows) {
+      const r = f.kind === 'fill' || f.kind === 'spread' ? f.diameter / 2 : 0;
+      for (const p of f.points) path.push(...(r ? corners(new THREE.Box3().setFromCenterAndSize(v3(p), new THREE.Vector3(r, r, r).multiplyScalar(2))) : [v3(p)]));
+    }
+    // Long runs are framed by their flow, so the parts they lead off to may leave the frame.
+    const reach = new THREE.Box3().setFromPoints(path);
+    const parts = [...state.highlight].map((id) => components.get(id));
+    const span = reach.isEmpty() ? 0 : reach.getSize(new THREE.Vector3()).length();
+    const points = [...path];
+    for (const c of parts) {
+      const big = span > 0 && c.box.getSize(new THREE.Vector3()).length() > span * 1.3;
+      if (!big) points.push(...samples(c));
+    }
+    if (!points.length) return frame(bounds, 1.15);
+    const mid = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+    const shoot = (dir) => {
+      // Recenter on what the camera sees, then fit again.
+      const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right);
+      const seen = new THREE.Box2();
+      for (const p of points) seen.expandByPoint(new THREE.Vector2(p.dot(right), p.dot(up)));
+      const c = seen.getCenter(new THREE.Vector2());
+      const target = new THREE.Vector3().addScaledVector(right, c.x).addScaledVector(up, c.y).addScaledVector(dir, mid.dot(dir));
+      return fit(points, target, 1.15, dir, radius * 0.16);
+    };
+    // Prefer the side the subject sits on and a view that spreads the flow across the frame.
+    const side = mid.clone().sub(center).setY(0);
+    const lean = Math.min(1, side.length() / (radius * 0.5));
+    side.normalize();
+    let best, score = -Infinity;
+    ANGLES.forEach((dir, i) => {
+      let spread = 0, total = 0;
+      for (const f of step.flows) for (let j = 1; j < f.points.length; j++) {
+        const d = v3(f.points[j]).sub(v3(f.points[j - 1])), l = d.length();
+        total += l; spread += l * Math.sqrt(Math.max(0, 1 - (d.dot(dir) / (l || 1)) ** 2));
+      }
+      const s = -i * 0.06 + 0.6 * lean * side.dot(dir) + (total ? 1.5 * (spread / total) : 0);
+      if (s > score) { score = s; best = dir; }
+    });
+    return shoot(best);
   }
 
   function setBelow(below) {
@@ -653,6 +743,21 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     controls.maxTargetRadius = state.below ? full.getSize(new THREE.Vector3()).length() * 0.6 : radius * 1.2;
     controls.maxPolarAngle = Math.PI * (state.below ? 0.9 : 0.52);
   }
+
+  // Work out in idle moments which parts the assembled model hides, and skip drawing them in the café.
+  const search = findHidden(renderer, pickable, bounds);
+  const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 50));
+  const seek = () => {
+    if (rendered || tween) return setTimeout(() => idle(seek), 500);
+    const { done, value } = search.next();
+    if (!done) return idle(seek);
+    // Only wholly hidden parts go; the rest of a partly seen one may peek through gaps the search missed.
+    for (const c of components.values()) if (c.meshes.every(({ node }) => value.has(node))) {
+      for (const { node } of c.meshes) node.userData.culled = true;
+      paint(c);
+    }
+  };
+  setTimeout(() => idle(seek), 1500);
 
   return {
     components: [...components.values()].map((c) => c.data),
@@ -665,12 +770,26 @@ export async function createViewer(container, { modelUrl, components: manifest, 
     // `below` means the outer shell is off: it reveals parts under the floor and swaps the café for a plain backdrop.
     // A step reveals those parts when its subject reaches down there.
     setView({ isVisible, step = null, below = false, xray = [] }) {
-      const lit = (step?.components ?? []).filter((id) => components.has(id)).map((id) => components.get(id));
+      const list = step?.flows ?? [];
+      const lit = [...new Set([...(step?.components ?? []), ...list.flatMap((f) => f.in)])].filter((id) => components.has(id)).map((id) => components.get(id));
       const entered = step !== state.step;
       if (entered) {
         state.step = step;
         state.highlight = new Set(lit.map((c) => c.data.id));
         state.shells = new Set(lit.filter((o) => lit.some((i) => i !== o && encloses(o, i))).map((c) => c.data.id));
+        // Vessels turn translucent; tubes and valves stay solid with a window cut along the flow.
+        state.carriers = new Set();
+        for (const f of list) {
+          if (f.kind === 'heat') { state.shells.delete(f.in[0]); f.in.slice(1).forEach((id) => state.shells.add(id)); }
+          else if (f.kind === 'fill') f.in.forEach((id) => state.shells.add(id));
+          // A tube that only sleeves a small fitting keeps its cutaway.
+          else for (const id of f.in) { state.carriers.add(id); if (f.kind === 'pipe' && isTube(id, f)) state.shells.delete(id); }
+          // Fluid running free inside a highlighted container, like a drain box, shows through its walls.
+          if (!f.in.length && f.kind === 'pipe') for (const c of lit) {
+            const p = v3(f.points[Math.floor(f.points.length / 2)]);
+            if (c.box.containsPoint(p) && surrounds(c, p.setY(p.y + f.diameter), 4)) state.shells.add(c.data.id);
+          }
+        }
         state.stepBelow = !!step && ((step.camera && Math.min(step.camera.position[1], step.camera.target[1]) < belowY) ||
           lit.some((c) => c.box.min.y < belowY) || step.flows.some((f) => f.points.some((p) => p[1] < belowY)));
       }
@@ -685,17 +804,24 @@ export async function createViewer(container, { modelUrl, components: manifest, 
         if (reducedMotion || !started) { blend.v = blend.to; setLens(blend.v); }
       }
       if (entered) {
-        const shot = step && shotFor(step);
-        const dist = shot ? (shot.position.distanceTo(shot.target) * freeHalfTan()) / SHOT_TAN : 1;
-        setFlows(step?.flows ?? [], dist);
-        // Small parts get a stronger glow so they stay findable.
-        for (const c of lit) c.lit = THREE.MathUtils.lerp(0.9, 0.5, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.2));
+        setFlows(list);
+        if (step) {
+          const shot = shotFor(step), dist = (shot.position.distanceTo(shot.target) * freeHalfTan()) / SHOT_TAN;
+          // Small parts get a stronger outline so they stay findable; where fluid flows, it leads.
+          const calm = list.length ? 0.55 : 1;
+          for (const c of lit) c.lit = calm * THREE.MathUtils.lerp(0.9, 0.45, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.25));
+        }
       }
       // A part that leaves takes its selection with it.
       if (selected && !state.highlight.has(selected) && !isVisible(components.get(selected).data)) { selected = null; onSelect(null); }
       apply();
-      // The occupancy grid only describes the complete model on the counter.
-      env.uniforms.uOcclusion.value = !state.inspect && [...components.values()].every((c) => c.to.opacity || c.box.max.y < 0) ? 1 : 0;
+      // The occupancy grids describe the complete model, and the model without its outer shell.
+      const all = [...components.values()].filter((c) => c.box.max.y >= 0);
+      const whole = !state.inspect && all.every((c) => c.to.opacity);
+      const open = state.inspect && !state.highlight.size && !state.shells.size && all.every((c) => c.outer || c.to.opacity);
+      env.uniforms.uOcclusion.value = whole || open ? 1 : 0;
+      if (whole || open) env.uniforms.tOcc.value = whole ? occ.texture : occ.inner;
+      culling = whole;
     },
     hasBelow,
     home(instant) { flyTo(frame(bounds, 1.15), instant); },

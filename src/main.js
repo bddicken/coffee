@@ -1,5 +1,6 @@
 import { loadCatalog, loadEntry, resolveLayers, resolveViews, renderMarkdown } from './data.js';
-import { createViewer, flowStyle } from './viewer.js';
+import { createViewer } from './viewer.js';
+import { flowStyle } from './flow.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {

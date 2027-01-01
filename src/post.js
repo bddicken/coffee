@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { createOverlay, COMPOSITE } from './overlay.js';
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const COMMON = `
@@ -105,7 +106,7 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
     }`;
 
   const lit = target(), sum = target();
-  const litPass = fullscreen(`${COMMON}
+  const litPass = fullscreen(`${COMMON}${COC}
     uniform sampler2D tAO, tSum; uniform float uAO, uFrame;
     void main() {
       vec3 c = texture2D(tColor, vUv).rgb;
@@ -114,39 +115,64 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
       // Keep highlights from going muddy in occluded areas.
       o = mix(o, 1.0, smoothstep(2.0, 8.0, dot(c, vec3(0.33))));
       c *= o;
+      // Alpha gathers how much of the pixel is out of focus, which antialiases silhouettes against the blur.
+      float a = uAperture > 0.0 ? step(0.02, abs(coc(viewDist(vUv)))) : 0.0;
       if (uFrame > 0.0) {
         // Average in a compressed range so single bright samples cannot sparkle.
-        vec3 p = texture2D(tSum, vUv).rgb;
-        vec3 m = mix(p / (1.0 + p), c / (1.0 + c), 1.0 / (uFrame + 1.0));
+        vec4 p = texture2D(tSum, vUv);
+        float k = 1.0 / (uFrame + 1.0);
+        vec3 m = mix(p.rgb / (1.0 + p.rgb), c / (1.0 + c), k);
         c = m / max(1.0 - m, 1e-3);
+        a = mix(p.a, a, k);
       }
-      gl_FragColor = vec4(c, 1.0);
+      gl_FragColor = vec4(c, a);
     }`, { ...u, tSum: { value: sum.texture } });
 
   const half = target(), blurred = target(), smooth = target();
   const fromLit = { ...u, tColor: { value: lit.texture } };
+  // The blur is gathered only from blocks wholly out of focus, so sharp edges leave no fringe in it.
   const downPass = fullscreen(`${COMMON}${COC}
     void main() {
-      vec3 c = vec3(0.0); float k = 0.0, wsum = 0.0;
+      ivec2 size = textureSize(tColor, 0), base = ivec2(gl_FragCoord.xy) * 2;
+      vec4 s = vec4(0.0); float top = 0.0, least = 1.0;
       for (int i = 0; i < 4; i++) {
-        vec2 uv = vUv + (vec2(i & 1, i >> 1) - 0.5) * uTexel;
-        float s = coc(viewDist(uv)), w = 0.02 + abs(s);
-        c += texture2D(tColor, uv).rgb * w; wsum += w; k += s;
+        ivec2 q = min(base + ivec2(i & 1, i >> 1), size - 1);
+        vec4 t = texelFetch(tColor, q, 0);
+        float k = coc(viewDist((vec2(q) + 0.5) * uTexel));
+        if (abs(k) > abs(top)) top = k;
+        s += t * 0.25; least = min(least, t.a);
       }
-      gl_FragColor = vec4(c / wsum, k * 0.25);
+      // Multisampling mixes the foreground into the pixels next to it.
+      for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i == 0 ? 2 : i == 1 ? -1 : 0, i == 2 ? 2 : i == 3 ? -1 : 1);
+        least = min(least, texelFetch(tColor, clamp(base + o, ivec2(0), size - 1), 0).a);
+      }
+      gl_FragColor = vec4(s.rgb, least > 0.95 ? top : 0.0);
     }`, fromLit);
   const dofPass = fullscreen(`${COMMON}
     uniform float uMaxBlur, uFrame;
+    vec4 tap(vec2 uv) {
+      ivec2 size = textureSize(tColor, 0);
+      return texelFetch(tColor, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0);
+    }
     void main() {
-      vec4 c0 = texture2D(tColor, vUv);
+      vec4 c0 = tap(vUv);
+      if (c0.a == 0.0) {
+        // Fill the gap along silhouettes from the blurred side.
+        for (int i = 1; i <= 12 && c0.a == 0.0; i++) {
+          float a = float(i) * 2.39996;
+          c0 = tap(vUv + vec2(cos(a), sin(a)) * (1.0 + float(i) * 0.4) * uTexel * 2.0);
+        }
+        if (c0.a == 0.0) { gl_FragColor = vec4(0.0); return; }
+      }
       float r0 = abs(c0.a) * uMaxBlur;
       vec3 sum = c0.rgb; float wsum = 1.0;
       float spin = ign(gl_FragCoord.xy + uFrame * 5.588) * 6.2832;
       if (r0 > 0.5) for (int i = 1; i < 40; i++) {
         float r = sqrt(float(i) / 40.0) * r0, a = float(i) * 2.39996 + spin;
-        vec4 s = textureLod(tColor, vUv + vec2(cos(a), sin(a)) * r * uTexel * 2.0, 0.0);
+        vec4 s = tap(vUv + vec2(cos(a), sin(a)) * r * uTexel * 2.0);
         // Sharper samples must not bleed into the blurred background.
-        float w = clamp(abs(s.a) * uMaxBlur - r + 1.0, 0.0, 1.0);
+        float w = s.a == 0.0 ? 0.0 : clamp(abs(s.a) * uMaxBlur - r + 1.0, 0.0, 1.0);
         sum += s.rgb * w; wsum += w;
       }
       gl_FragColor = vec4(sum / wsum, c0.a);
@@ -184,20 +210,25 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
 
   const copyPass = fullscreen('varying vec2 vUv; uniform sampler2D tColor; void main() { gl_FragColor = texture2D(tColor, vUv); }', fromLit);
   let turn = 0;
-  const finalPass = fullscreen(`${COMMON}${COC}
+  const overlay = createOverlay(renderer, scene, camera, u);
+  const finalPass = fullscreen(`${COMMON}${COMPOSITE}
     #include <tonemapping_pars_fragment>
     uniform sampler2D tDof, tBloom; uniform float uBloom, uVignette, uMaxBlur;
     void main() {
-      vec3 c = texture2D(tColor, vUv).rgb;
-      float k = abs(coc(viewDist(vUv))) * uMaxBlur;
-      if (k > 0.0) c = mix(c, texture2D(tDof, vUv).rgb, smoothstep(0.2, 1.5, k));
+      vec4 lit = texture2D(tColor, vUv);
+      vec3 c = lit.rgb;
+      if (lit.a > 0.0) {
+        vec4 b = texture2D(tDof, vUv);
+        c = mix(c, b.rgb, lit.a * smoothstep(0.2, 1.5, abs(b.a) * uMaxBlur));
+      }
+      c = composite(c);
       c += texture2D(tBloom, vUv).rgb * uBloom;
       vec2 q = vUv - 0.5;
       c *= 1.0 - uVignette * smoothstep(0.25, 0.85, length(q * vec2(1.0, 0.85)));
       c = sRGBTransferOETF(vec4(ACESFilmicToneMapping(c), 1.0)).rgb;
       float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       gl_FragColor = vec4(c + n * 0.01, 1.0);
-    }`, { ...fromLit, tDof: { value: smooth.texture }, tBloom: { value: mips[0].texture }, uMaxBlur: dofPass.uniforms.uMaxBlur });
+    }`, { ...fromLit, ...overlay.uniforms, tDof: { value: smooth.texture }, tBloom: { value: mips[0].texture }, uMaxBlur: dofPass.uniforms.uMaxBlur });
 
   // While the setting dissolves it renders apart and shows through a backdrop behind the model.
   const room = target({ samples: 4, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
@@ -219,7 +250,7 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
   const draw = (mat, out) => { quad.material = mat; renderer.setRenderTarget(out); quad.render(renderer); };
 
   return {
-    uniforms: u, focus: fu,
+    uniforms: u, focus: fu, overlay,
     // 0 shows the setting, 1 the plain backdrop.
     dissolve(k) {
       veil.material.uniforms.uMix.value = k;
@@ -229,7 +260,7 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
     },
     setSize(w, h) {
       if (w === hdr.width && h === hdr.height) return;
-      hdr.setSize(w, h); lit.setSize(w, h); sum.setSize(w, h);
+      hdr.setSize(w, h); lit.setSize(w, h); sum.setSize(w, h); overlay.setSize(w, h);
       u.uFrame.value = 0;
       const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
       for (const t of [half, blurred, smooth]) t.setSize(hw, hh);
@@ -241,6 +272,8 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
       dofPass.uniforms.uMaxBlur.value = hh * 0.02;
     },
     get settling() { return u.uFrame.value < JITTER - 1; },
+    // Redraws only the moving flows over the last frame.
+    refresh() { overlay.render(true); draw(finalPass, null); },
     // `more` folds another jittered sample into the last frame.
     render(more = false) {
       u.uFrame.value = more ? u.uFrame.value + 1 : 0;
@@ -265,16 +298,16 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setti
       renderer.setRenderTarget(hdr);
       renderer.render(scene, camera);
       ao.render(renderer, null, hdr);
+      if (u.uAperture.value > 0 && !more) {
+        fu.tPrevFocus.value = focus[turn].texture;
+        turn ^= 1;
+        draw(focusPass, focus[turn]);
+        u.tFocus.value = focus[turn].texture;
+      }
       draw(litPass, lit);
       if (more) { camera.projectionMatrix.copy(view); camera.projectionMatrixInverse.copy(view).invert(); }
-      if (u.uAperture.value > 0) {
-        if (!more) {
-          fu.tPrevFocus.value = focus[turn].texture;
-          turn ^= 1;
-          draw(focusPass, focus[turn]);
-          u.tFocus.value = focus[turn].texture;
-        }
-        draw(downPass, half); draw(dofPass, blurred); draw(smoothPass, smooth); }
+      overlay.render();
+      if (u.uAperture.value > 0) { draw(downPass, half); draw(dofPass, blurred); draw(smoothPass, smooth); }
       let src = lit;
       mips.forEach((m, i) => {
         bloomDown.uniforms.tSrc.value = src.texture;

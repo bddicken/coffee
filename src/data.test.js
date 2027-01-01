@@ -37,7 +37,8 @@ test('every entry walkthrough references known components and layers', () => {
     const known = new Set([...ids, ...layers, ...m.components.map((c) => c.subassembly)]);
     for (const v of m.views) for (const k of [...(v.show ?? []), ...(v.hide ?? []), ...(v.xray ?? [])]) assert.ok(known.has(k), `${id} / ${v.label}: unknown ${k}`);
     for (const s of parseWalkthrough(read(`${id}/walkthrough.md`)).steps) {
-      for (const c of s.components) assert.ok(ids.has(c), `${id} / ${s.title}: unknown component ${c}`);
+      s.flows.forEach((f, i) => assert.ok(f.after === null || (f.after >= 0 && f.after < i), `${id} / ${s.title}: flow ${i} follows ${f.after}`));
+      for (const c of [...s.components, ...s.flows.flatMap((f) => f.in)]) assert.ok(ids.has(c), `${id} / ${s.title}: unknown component ${c}`);
       for (const l of s.layers ?? []) assert.ok(layers.has(l), `${id} / ${s.title}: unknown layer ${l}`);
     }
   }

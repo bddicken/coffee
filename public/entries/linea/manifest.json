@@ -71,7 +71,7 @@
    "subassembly": "exterior",
    "layer": "exterior",
    "system": "structure",
-   "description": "Vertical stainless strip framing the control box, fixed with two screws.",
+   "description": "Vertical polished stainless strip framing the control box, fixed with two screws.",
    "confidence": "M",
    "part_numbers": "C.1.593.SX"
   },
@@ -91,7 +91,7 @@
    "subassembly": "exterior",
    "layer": "exterior",
    "system": "structure",
-   "description": "Vertical stainless strip framing the control box, fixed with two screws.",
+   "description": "Vertical polished stainless strip framing the control box, fixed with two screws.",
    "confidence": "M",
    "part_numbers": "C.1.593.DX"
   },
@@ -131,7 +131,7 @@
    "subassembly": "exterior",
    "layer": "exterior",
    "system": "structure",
-   "description": "Box-shaped stainless fascia that houses the controls and overhangs the groups.",
+   "description": "Box-shaped polished stainless fascia that houses the controls and overhangs the groups.",
    "confidence": "M",
    "part_numbers": "C.1.578.2"
   },
@@ -231,7 +231,7 @@
    "subassembly": "exterior",
    "layer": "exterior",
    "system": "electrical",
-   "description": "Button that dispenses a timed dose of hot water.",
+   "description": "Rocker button that dispenses a timed dose of hot water.",
    "confidence": "M",
    "part_numbers": "E.2.103"
   },
@@ -261,7 +261,7 @@
    "subassembly": "chassis",
    "layer": "chassis",
    "system": "structure",
-   "description": "Black painted steel base that carries the machine.",
+   "description": "Black painted steel channels and a stainless floor plate that carry the machine.",
    "confidence": "M",
    "part_numbers": "C.1.594.2"
   },
@@ -301,7 +301,7 @@
    "subassembly": "chassis",
    "layer": "exterior",
    "system": "structure",
-   "description": "U-shaped stainless skirt around the front of the base.",
+   "description": "U-shaped polished stainless skirt around the front of the base.",
    "confidence": "M",
    "part_numbers": "C.1.574.2"
   },
@@ -331,7 +331,7 @@
    "subassembly": "chassis",
    "layer": "fittings",
    "system": "drain",
-   "description": "Removable stainless tray that slopes toward the drain box.",
+   "description": "Removable stainless tray that slopes toward the drain box, with a splash wall behind the front panel.",
    "confidence": "M/I",
    "part_numbers": "C.1.586.2.01"
   },
@@ -451,7 +451,7 @@
    "subassembly": "boilers",
    "layer": "internal",
    "system": "brew",
-   "description": "Tube that carries metered water through the flooded group to the diffuser.",
+   "description": "Treated metal tube that carries metered water along the flooded group neck to the diffuser.",
    "confidence": "D/I",
    "part_numbers": "TL29.01, L100/5"
   },
@@ -521,7 +521,7 @@
    "subassembly": "boilers",
    "layer": "internal",
    "system": "brew",
-   "description": "Tube that carries metered water through the flooded group to the diffuser.",
+   "description": "Treated metal tube that carries metered water along the flooded group neck to the diffuser.",
    "confidence": "D/I",
    "part_numbers": "TL29.01, L100/5"
   },
@@ -731,7 +731,7 @@
    "subassembly": "wands_portafilters",
    "layer": "fittings",
    "system": "brew",
-   "description": "Stainless filter holder with a black handle and a double spout.",
+   "description": "Stainless filter holder with a black handle, a rear tamping stand and a double spout.",
    "confidence": "L",
    "part_numbers": "L111/2NAC, L111/SS.R, A.5.014.01, L113"
   },
@@ -761,7 +761,7 @@
    "subassembly": "wands_portafilters",
    "layer": "fittings",
    "system": "brew",
-   "description": "Stainless filter holder with a black handle and a double spout.",
+   "description": "Stainless filter holder with a black handle, a rear tamping stand and a double spout.",
    "confidence": "L",
    "part_numbers": "L111/2NAC, L111/SS.R, A.5.014.01, L113"
   },
@@ -931,7 +931,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "Capillary line that shows coffee boiler pressure on the gauge.",
+   "description": "Coiled capillary line that shows coffee boiler pressure on the gauge.",
    "confidence": "D/I",
    "part_numbers": "TL11/234"
   },
@@ -991,7 +991,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "0.8 mm gicleur that limits free flow to about 400 ml in 30 seconds.",
+   "description": "0.8 mm gicleur inside the tube fitting at the brew valve inlet. It limits free flow to about 400 ml in 30 seconds.",
    "confidence": "D/I",
    "part_numbers": "A.5.100"
   },
@@ -1011,7 +1011,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "Takes hot water from the left side of the group neck up to the flowmeter.",
+   "description": "Takes hot water from the left side of the group neck back to the flowmeter resting on its root.",
    "confidence": "D/I",
    "part_numbers": "TLAD01"
   },
@@ -1051,7 +1051,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "0.8 mm gicleur that limits free flow to about 400 ml in 30 seconds.",
+   "description": "0.8 mm gicleur inside the tube fitting at the brew valve inlet. It limits free flow to about 400 ml in 30 seconds.",
    "confidence": "D/I",
    "part_numbers": "A.5.100"
   },
@@ -1071,7 +1071,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "brew",
-   "description": "Takes hot water from the left side of the group neck up to the flowmeter.",
+   "description": "Takes hot water from the left side of the group neck back to the flowmeter resting on its root.",
    "confidence": "D/I",
    "part_numbers": "TLAD01"
   },
@@ -1111,7 +1111,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "drain",
-   "description": "Collects the water released by both brew valves and sends it to the drain box.",
+   "description": "Copper manifold that collects the water released by both brew valves and sends it to the drain box.",
    "confidence": "D/I",
    "part_numbers": "T.1.294.2"
   },
@@ -1131,7 +1131,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "steam",
-   "description": "Insulated line carrying steam to the valve.",
+   "description": "Bare treated metal tube carrying steam to the valve.",
    "confidence": "D/I",
    "part_numbers": "T.1.302"
   },
@@ -1151,7 +1151,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "steam",
-   "description": "Insulated line carrying steam to the valve.",
+   "description": "Bare treated metal tube carrying steam to the valve.",
    "confidence": "D/I",
    "part_numbers": "T.1.295"
   },
@@ -1161,7 +1161,7 @@
    "subassembly": "hydraulics",
    "layer": "internal",
    "system": "water",
-   "description": "Carries water from the steam boiler to the hot water valve.",
+   "description": "Copper line carrying water from the steam boiler to the hot water valve.",
    "confidence": "D/I",
    "part_numbers": "TL08/234"
   },
@@ -1261,7 +1261,7 @@
    "subassembly": "electrical",
    "layer": "chassis",
    "system": "electrical",
-   "description": "Steel enclosure inside the base, behind the drip tray, that protects the control electronics.",
+   "description": "Stainless steel enclosure inside the base, behind the drip tray, that protects the control electronics.",
    "confidence": "D/I",
    "part_numbers": ""
   },
@@ -1401,7 +1401,7 @@
    "subassembly": "electrical",
    "layer": "internal",
    "system": "electrical",
-   "description": "Low-voltage loom carrying probe, flowmeter and keypad signals.",
+   "description": "Low-voltage loom carrying probe, flowmeter, keypad and lighting signals.",
    "confidence": "D/I",
    "part_numbers": "E.4.322.2, E.4.323.2"
   },
@@ -1411,7 +1411,7 @@
    "subassembly": "electrical",
    "layer": "internal",
    "system": "electrical",
-   "description": "Mains-voltage leads that energize the solenoid coils.",
+   "description": "Red-sleeved mains-voltage leads that energize the solenoid coils.",
    "confidence": "I",
    "part_numbers": ""
   }

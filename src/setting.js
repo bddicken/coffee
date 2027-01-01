@@ -206,3 +206,40 @@ export function bakeShadow(renderer, model, bounds, keyDir) {
     },
   };
 }
+
+// Product-photography lighting for inspection: a broad top light and tall strips with dark gaps between,
+// which give polished and brushed metal its shape.
+export function buildStudio(pmrem, size) {
+  const scene = new THREE.Scene();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir;
+      // Soft-edged panel centered on azimuth a and elevation e, in radians.
+      float panel(vec2 p, vec2 c, vec2 h, float soft) {
+        vec2 d = p - c; d.x = mod(d.x + 3.14159, 6.28318) - 3.14159;
+        vec2 k = 1.0 - smoothstep(h - soft, h + soft, abs(d));
+        return k.x * k.y;
+      }
+      void main() {
+        vec3 d = normalize(vDir);
+        vec2 p = vec2(atan(d.z, d.x), asin(d.y));
+        vec3 c = mix(vec3(0.03, 0.029, 0.028), vec3(0.13, 0.135, 0.15), smoothstep(-0.4, 0.7, d.y));
+        c += vec3(0.22) * exp(-abs(d.y - 0.02) * 12.0);
+        // Overhead softbox, brighter toward the key side.
+        vec2 o = d.xz / max(d.y, 0.05);
+        float box = (1.0 - smoothstep(0.45, 0.6, abs(o.x + 0.25))) * (1.0 - smoothstep(0.3, 0.42, abs(o.y - 0.1)));
+        c += vec3(1.0, 0.97, 0.93) * 2.4 * box * step(0.0, d.y) * (0.7 - 0.5 * o.x);
+        c += vec3(1.0, 0.94, 0.86) * 6.0 * panel(p, vec2(2.7, 0.5), vec2(0.4, 0.28), 0.06);
+        c += vec3(0.86, 0.93, 1.0) * 3.5 * panel(p, vec2(0.35, 0.3), vec2(0.12, 0.5), 0.04);
+        c += vec3(1.0) * 0.9 * panel(p, vec2(1.5, 0.2), vec2(0.45, 0.18), 0.12);
+        c += vec3(0.88, 0.94, 1.0) * 4.0 * panel(p, vec2(-1.1, 0.4), vec2(0.16, 0.45), 0.05);
+        c += vec3(1.0, 0.96, 0.9) * 2.2 * panel(p, vec2(-2.4, 0.3), vec2(0.3, 0.3), 0.08);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  }));
+  scene.add(dome);
+  const tex = pmrem.fromScene(scene, 0, 0.1, 100, { size }).texture;
+  dome.geometry.dispose(); dome.material.dispose();
+  return tex;
+}
