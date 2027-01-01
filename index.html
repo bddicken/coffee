@@ -13,35 +13,23 @@
 
     <div id="ui" hidden>
       <header>
-        <p class="eyebrow">Coffee guide</p>
         <h1 id="title"></h1>
-        <p id="subtitle"></p>
         <select id="entries" aria-label="Choose an entry" hidden></select>
       </header>
 
-      <aside id="controls" class="panel" aria-label="View controls">
-        <div class="segmented" role="group" aria-label="View">
-          <button id="exterior">Exterior</button>
-          <button id="strip">Strip shell</button>
-        </div>
-        <details id="toggles" open>
-          <summary>Layers &amp; systems</summary>
-          <fieldset><legend>Layers</legend><div id="layers"></div></fieldset>
-          <fieldset><legend>Systems</legend><div id="systems"></div></fieldset>
-          <button id="below" class="ghost" hidden>View below counter</button>
-          <button id="reset" class="ghost">Reset view</button>
-        </details>
+      <aside id="panel" class="glass" aria-live="polite" hidden>
+        <section id="info" aria-label="Selected part" hidden>
+          <button id="info-close" class="close" aria-label="Close details">×</button>
+          <h2 id="info-title"></h2>
+          <p id="info-body"></p>
+        </section>
+        <section id="tour" aria-label="Walkthrough" hidden></section>
       </aside>
 
-      <section id="info" class="panel" aria-live="polite" hidden>
-        <button id="info-close" class="close" aria-label="Close details">×</button>
-        <p class="eyebrow" id="info-meta"></p>
-        <h2 id="info-title"></h2>
-        <p id="info-body"></p>
-      </section>
-
-      <section id="tour" class="panel" aria-label="Walkthrough"></section>
-      <p id="hint">Drag to orbit · Scroll to zoom · Click a part</p>
+      <nav id="dock" aria-label="Controls">
+        <div id="views" class="glass" role="group" aria-label="View"></div>
+        <button id="start" class="glass" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z"/></svg>Walkthrough</button>
+      </nav>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

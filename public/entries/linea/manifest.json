@@ -28,6 +28,12 @@
    "label": "Wear parts and coffee"
   }
  ],
+ "views": [
+  {"label": "Exterior"},
+  {"label": "Internals", "hide": ["exterior"]},
+  {"label": "Boilers", "show": ["boilers", "basket_left", "basket_right", "puck_left", "puck_right"], "hide": ["insulation"], "xray": ["coffee_boiler", "steam_boiler", "group_left", "group_right", "group_cap_left", "group_cap_right", "basket_left", "basket_right"]},
+  {"label": "Pump", "hide": ["exterior"], "below": true}
+ ],
  "components": [
   {
    "id": "upper_surround",

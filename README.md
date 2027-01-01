@@ -23,7 +23,7 @@ Parsing lives in `src/data.js`.
 
 glTF binary in meters, Y-up, front facing +Z, origin at floor center. Each component is a node named by its id with extras `{ "id", "layer", "system" }`. Child meshes belong to that component. Draco and meshopt compression are supported.
 
-The floor sits at y = 0 and the default view frames only what is above it. Geometry below y = 0, such as an under-counter pump, is hidden in the exterior view. It appears when the shell is stripped and in walkthrough steps whose components, flows or camera reach below the floor.
+The floor sits at y = 0 and the default view frames only what is above it. Geometry below y = 0, such as an under-counter pump, is hidden in the exterior view. It appears once the shell is peeled away and in walkthrough steps whose components, flows or camera reach below the floor.
 
 ### Materials
 
@@ -32,6 +32,8 @@ glTF PBR materials load as authored, including `KHR_materials_clearcoat`, `aniso
 ## Setting and rendering
 
 The exterior view places the model on a café counter whose top is at y = 0, spanning x -1.9 to 3.0 and z -0.4 to 0.6. The café stays in view while the outermost shell layer is shown, including walkthrough steps that list it in `Layers`. It gives way to a plain backdrop when the shell is stripped and in steps that reach below the counter.
+
+In the café, depth of field follows an autofocus that meters the visible surface of the model at the center of the view, or the selected part or walkthrough subject.
 
 `public/setting/` holds the café with lighting baked in Cycles and the graded environment map that lights the model. In the exterior view, the model also reflects the countertop, and a coarse occupancy grid built at load (`src/occlusion.js`) lets the body block its own reflections. To rebuild it (needs Blender 5.2 and Python with numpy and Pillow):
 
@@ -52,6 +54,11 @@ Sources are CC0 from Poly Haven (`epping_forest_01`, `poly_haven_studio`, `walnu
     { "id": "shell", "label": "Body panels", "shell": true },
     { "id": "internals", "label": "Internals" }
   ],
+  "views": [
+    { "label": "Exterior" },
+    { "label": "Internals", "hide": ["shell"] },
+    { "label": "Boiler", "show": ["boiler"], "xray": ["coffee_boiler"] }
+  ],
   "components": [
     {
       "id": "coffee_boiler",
@@ -65,9 +72,9 @@ Sources are CC0 from Poly Haven (`epping_forest_01`, `poly_haven_studio`, `walnu
 }
 ```
 
-- `layers` is optional and ordered outermost first. Layers with `"shell": true` are hidden by **Strip shell**.
+- `layers` is optional and ordered outermost first. Parts in layers with `"shell": true` slide outward like panels when hidden, and walkthrough steps hide those layers by default.
 - The file may also be a bare array of components. Without declared shell layers, the viewer guesses from layer names (`shell`, `exterior`, `body`, `panel`, ...) and otherwise uses the first layer.
-- System toggles come from the distinct `system` values.
+- `views` is optional and lists the stages of the control that peels the model back. `show` and `hide` take layer, subassembly or component ids. `xray` lists components drawn translucent, and `"below": true` frames the parts under the floor too. A view with `show` frames just those parts. Without `views`, each shell layer comes off in turn.
 
 ## `walkthrough.md`
 

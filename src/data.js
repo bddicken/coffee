@@ -22,7 +22,7 @@ export async function loadEntry(id) {
 
 export function parseManifest(raw) {
   const components = (Array.isArray(raw) ? raw : raw.components).map(normalizeComponent);
-  return { components, layers: raw.layers ?? [] };
+  return { components, layers: raw.layers ?? [], views: raw.views ?? [] };
 }
 
 export const normalizeComponent = (c) => ({
@@ -46,9 +46,38 @@ export function resolveLayers(declared, components) {
   return layers;
 }
 
+// Stages of the control that peels the model back. Without declared views, each shell layer comes off in turn.
+export function resolveViews(declared, layers) {
+  const shells = layers.filter((l) => l.shell).map((l) => l.id);
+  const views = declared.length ? declared : [
+    { label: 'Exterior' },
+    ...shells.map((id, i) => ({ label: i ? `No ${layers.find((l) => l.id === id).label.toLowerCase()}` : 'Inside', hide: shells.slice(0, i + 1) })),
+  ];
+  const among = (list, c) => list.includes(c.id) || list.includes(c.layer) || list.includes(c.subassembly);
+  return views.map(({ label, show, hide = [], xray = [], below = false }) => ({
+    label, xray, below, framed: !!show || below,
+    open: !!show || hide.includes(shells[0]),
+    isVisible: (c) => (!show || among(show, c)) && !among(hide, c),
+  }));
+}
+
 const FIELD = /^\s*[-*]\s*\**\s*(pressure|temperature|components|layers|camera|flow)\s*(?:\(([^)]*)\))?\s*\**\s*:\s*\**\s*(.*)$/i;
 const list = (s) => s.split(',').map((v) => v.replace(/`/g, '').trim()).filter(Boolean);
 const points = (s) => [...s.matchAll(/[[(]\s*([-\d.eE+]+)\s*,\s*([-\d.eE+]+)\s*,\s*([-\d.eE+]+)\s*[\])]/g)].map((m) => m.slice(1).map(Number));
+
+const DIAMETER = { pipe: 8, stream: 3, jet: 4, spread: 50, fill: 100, heat: 20 };
+
+// `cold kind=stream d=6 in=a,b after=0 level=0.2-0.8`. Diameters are millimeters in the file and meters here.
+function parseFlow(spec, pts) {
+  const [type = 'cold', ...attrs] = (spec || '').trim().split(/\s+/).filter(Boolean);
+  const a = Object.fromEntries(attrs.map((s) => s.split('=')));
+  const kind = a.kind in DIAMETER ? a.kind : type.toLowerCase() === 'heat' ? 'heat' : 'pipe';
+  const [from, to = from] = (a.level ?? '1').split('-').map(Number);
+  return {
+    type: type.toLowerCase(), points: pts, kind, diameter: (Number(a.d) || DIAMETER[kind]) / 1000,
+    in: list(a.in ?? ''), after: a.after === undefined ? null : Number(a.after), level: [from, to],
+  };
+}
 
 export function parseWalkthrough(md) {
   const [intro, ...sections] = md.replace(/\r/g, '').split(/^##\s+/m);
@@ -70,7 +99,7 @@ export function parseWalkthrough(md) {
         }
         case 'flow': {
           const pts = points(value);
-          if (pts.length > 1) step.flows.push({ type: (type || 'cold').trim().toLowerCase(), points: pts });
+          if (pts.length > 1) step.flows.push(parseFlow(type, pts));
           break;
         }
         default: step[key.toLowerCase()] = value.trim();

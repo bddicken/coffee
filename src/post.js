@@ -23,7 +23,7 @@ const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)
 const target = (opts = {}) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...opts });
 
 // One geometry pass into an HDR target; occlusion, depth of field, bloom and grading derive from it.
-export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
+export function createPipeline(renderer, scene, camera, { aoRadius, aoBox, setting }) {
   const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
   const hdr = target({ samples: 4, depthBuffer: true, depthTexture: depth, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
   const ao = new GTAOPass(scene, camera, 1, 1, { depthTexture: depth });
@@ -35,15 +35,73 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
   const u = {
     tColor: { value: hdr.texture }, tDepth: { value: depth }, tAO: { value: ao.gtaoMap },
     uTexel: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2(camera.near, camera.far) },
-    uAO: { value: 1 }, uFocus: { value: new THREE.Vector2(1, 2) }, uAperture: { value: 0 }, uFrame: { value: 0 },
+    uAO: { value: 1 }, uAperture: { value: 0 }, uFrame: { value: 0 },
     toneMappingExposure: { value: 1 }, uBloom: { value: 0.07 }, uVignette: { value: 0.15 },
   };
+
+  // Autofocus lives in one pixel: r = focus distance, gb = sharp range, a = how far it still has to go.
+  const focus = [0, 1].map(() => target({ type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+  const fu = {
+    ...u, tPrevFocus: { value: null },
+    uMeter: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, // center and half size of the metered area
+    uRange: { value: new THREE.Vector4(0, 1e3, 1, 0) }, // depths that count, fallback, and how much of the range stays sharp
+    uEase: { value: 1 }, uBand: { value: new THREE.Vector2(0.1, 0.3) },
+    uUnproject: { value: camera.projectionMatrixInverse }, uCamWorld: { value: camera.matrixWorld }, uBody: { value: new THREE.Matrix4() },
+  };
+  const focusPass = fullscreen(`${COMMON}
+    uniform sampler2D tPrevFocus; uniform vec4 uMeter, uRange; uniform float uEase; uniform vec2 uBand; uniform mat4 uUnproject, uCamWorld, uBody;
+    // Whether the surface at uv belongs to the subject volume, which leaves out the countertop.
+    bool onBody(vec2 uv) {
+      vec4 p = uUnproject * vec4(vec3(uv, textureLod(tDepth, uv, 0.0).x) * 2.0 - 1.0, 1.0);
+      vec3 q = (uBody * uCamWorld * vec4(p.xyz / p.w, 1.0)).xyz;
+      return all(lessThan(abs(q), vec3(1.0)));
+    }
+    void main() {
+      // Meter a spiral of points, widening the search when the center falls in a gap.
+      float wsum = 0.0, sum = 0.0, nearest = 1e9;
+      const int N = 64;
+      float d[N];
+      for (int ring = 0; ring < 3 && wsum == 0.0; ring++) {
+        float grow = 1.0 + float(ring) * 2.5;
+        for (int i = 0; i < N; i++) {
+          float r = sqrt(float(i) / float(N)), a = float(i) * 2.39996;
+          vec2 uv = clamp(uMeter.xy + vec2(cos(a), sin(a)) * r * grow * uMeter.zw, 0.0, 1.0);
+          float z = viewDist(uv);
+          d[i] = z >= uRange.x && z <= uRange.y && onBody(uv) ? z : -1.0;
+          if (d[i] > 0.0) { nearest = min(nearest, z); wsum = 1.0; }
+        }
+      }
+      float goal = uRange.z;
+      if (wsum > 0.0) {
+        // Favor the nearer surfaces, as a camera's autofocus does.
+        wsum = 0.0;
+        for (int i = 0; i < N; i++) if (d[i] > 0.0) {
+          float w = (1.0 - float(i) / float(N) * 0.8) / (1.0 + pow((d[i] - nearest) / (uBand.x + nearest * 0.08), 2.0));
+          sum += w / d[i]; wsum += w;
+        }
+        goal = wsum / sum;
+      }
+      vec4 prev = texelFetch(tPrevFocus, ivec2(0), 0);
+      float k = prev.r > 0.0 ? uEase : 1.0;
+      float f = 1.0 / mix(1.0 / max(prev.r, 1e-3), 1.0 / goal, k);
+      // The sharp band grows with distance and never gets thinner than uBand.x.
+      float band = max(uBand.x, f * uBand.y);
+      vec2 range = vec2(max(f - band * 1.4, 0.01), f + band * 1.5);
+      range = mix(range, vec2(min(range.x, uRange.x), max(range.y, uRange.y)), uRange.w);
+      if (k < 1.0) range = mix(prev.gb, range, k);
+      gl_FragColor = vec4(f, range, abs(goal - f) / goal);
+    }`, fu);
+  u.tFocus = { value: focus[0].texture };
+
   const COC = `
-    uniform vec2 uFocus; uniform float uAperture;
+    uniform sampler2D tFocus; uniform float uAperture;
     // Thin-lens blur: grows with the inverse distance outside the sharp range.
     float coc(float d) {
-      float off = d > uFocus.y ? 1.0 / uFocus.y - 1.0 / d : d < uFocus.x ? 1.0 / uFocus.x - 1.0 / d : 0.0;
-      return clamp(off * uAperture, -1.0, 1.0);
+      vec3 f = texelFetch(tFocus, ivec2(0), 0).rgb;
+      // Up close, hold the blur per relative depth steady so the subject keeps its shape.
+      float aperture = min(uAperture, f.x * 1.8);
+      float off = d > f.z ? 1.0 / f.z - 1.0 / d : d < f.y ? (1.0 / f.y - 1.0 / d) * 0.6 : 0.0;
+      return clamp(off * aperture, -1.0, 1.0);
     }`;
 
   const lit = target(), sum = target();
@@ -124,40 +182,55 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
     }`, { tSrc: { value: null }, uStep: { value: new THREE.Vector2() } });
   Object.assign(bloomUp, { blending: THREE.AdditiveBlending, transparent: true });
 
-  // Snapshot of the last frame, dissolved away when the setting appears or disappears.
-  const prev = target();
   const copyPass = fullscreen('varying vec2 vUv; uniform sampler2D tColor; void main() { gl_FragColor = texture2D(tColor, vUv); }', fromLit);
-  let fade = 0, fadeTime = 1, last = 0, snap = false;
-
+  let turn = 0;
   const finalPass = fullscreen(`${COMMON}${COC}
     #include <tonemapping_pars_fragment>
-    uniform sampler2D tDof, tBloom, tPrev; uniform float uBloom, uVignette, uMaxBlur, uFade;
+    uniform sampler2D tDof, tBloom; uniform float uBloom, uVignette, uMaxBlur;
     void main() {
       vec3 c = texture2D(tColor, vUv).rgb;
       float k = abs(coc(viewDist(vUv))) * uMaxBlur;
       if (k > 0.0) c = mix(c, texture2D(tDof, vUv).rgb, smoothstep(0.2, 1.5, k));
       c += texture2D(tBloom, vUv).rgb * uBloom;
-      if (uFade > 0.0) c = mix(c, texture2D(tPrev, vUv).rgb, uFade);
       vec2 q = vUv - 0.5;
       c *= 1.0 - uVignette * smoothstep(0.25, 0.85, length(q * vec2(1.0, 0.85)));
       c = sRGBTransferOETF(vec4(ACESFilmicToneMapping(c), 1.0)).rgb;
       float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       gl_FragColor = vec4(c + n * 0.01, 1.0);
-    }`, { ...fromLit, tDof: { value: smooth.texture }, tBloom: { value: mips[0].texture }, uMaxBlur: dofPass.uniforms.uMaxBlur, tPrev: { value: prev.texture }, uFade: { value: 0 } });
+    }`, { ...fromLit, tDof: { value: smooth.texture }, tBloom: { value: mips[0].texture }, uMaxBlur: dofPass.uniforms.uMaxBlur });
+
+  // While the setting dissolves it renders apart and shows through a backdrop behind the model.
+  const room = target({ samples: 4, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { tRoom: { value: room.texture }, tRoomDepth: { value: room.depthTexture }, tBackdrop: { value: setting.backdrop }, uMix: { value: 0 } },
+    vertexShader: VERT,
+    fragmentShader: `varying vec2 vUv; uniform sampler2D tRoom, tRoomDepth, tBackdrop; uniform float uMix;
+      void main() {
+        gl_FragColor = vec4(mix(texture2D(tRoom, vUv).rgb, texture2D(tBackdrop, vUv).rgb, uMix), 1.0);
+        gl_FragDepth = uMix < 0.5 ? texture2D(tRoomDepth, vUv).x : 1.0;
+      }`,
+    depthFunc: THREE.AlwaysDepth,
+  }));
+  Object.assign(veil, { renderOrder: -10, frustumCulled: false, visible: false });
+  scene.add(veil);
 
   const quad = new FullScreenQuad();
   const view = new THREE.Matrix4();
   const draw = (mat, out) => { quad.material = mat; renderer.setRenderTarget(out); quad.render(renderer); };
 
   return {
-    uniforms: u,
-    get fading() { return snap || fade > 0; },
-    crossfade(seconds) { if (seconds > 0 && last) { snap = true; fadeTime = seconds; } },
+    uniforms: u, focus: fu,
+    // 0 shows the setting, 1 the plain backdrop.
+    dissolve(k) {
+      veil.material.uniforms.uMix.value = k;
+      if (veil.visible && (k <= 0 || k >= 1)) room.dispose();
+      veil.visible = k > 0 && k < 1;
+      scene.background = k >= 1 ? setting.backdrop : null;
+    },
     setSize(w, h) {
       if (w === hdr.width && h === hdr.height) return;
-      hdr.setSize(w, h); lit.setSize(w, h); sum.setSize(w, h); prev.setSize(w, h);
+      hdr.setSize(w, h); lit.setSize(w, h); sum.setSize(w, h);
       u.uFrame.value = 0;
-      snap = false; fade = 0;
       const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
       for (const t of [half, blurred, smooth]) t.setSize(hw, hh);
       // Occlusion is low frequency; cap its cost on dense displays.
@@ -170,7 +243,6 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
     get settling() { return u.uFrame.value < JITTER - 1; },
     // `more` folds another jittered sample into the last frame.
     render(more = false) {
-      const now = performance.now();
       u.uFrame.value = more ? u.uFrame.value + 1 : 0;
       if (more) {
         draw(copyPass, sum);
@@ -179,15 +251,30 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
         camera.projectionMatrix.elements[9] += (2 * halton(u.uFrame.value, 3)) / hdr.height;
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       }
-      if (snap) { draw(copyPass, prev); fade = 1; snap = false; } else fade = Math.max(0, fade - (now - last) / 1000 / fadeTime);
-      last = now;
-      finalPass.uniforms.uFade.value = fade * fade * (3 - 2 * fade);
+      if (veil.visible) {
+        room.setSize(hdr.width, hdr.height);
+        // Same scene and lights, so the setting reuses its compiled shaders.
+        const others = scene.children.filter((o) => o.visible && !o.isLight);
+        for (const o of others) o.visible = false;
+        setting.group.visible = true;
+        renderer.setRenderTarget(room);
+        renderer.render(scene, camera);
+        setting.group.visible = false;
+        for (const o of others) o.visible = true;
+      }
       renderer.setRenderTarget(hdr);
       renderer.render(scene, camera);
       ao.render(renderer, null, hdr);
       draw(litPass, lit);
       if (more) { camera.projectionMatrix.copy(view); camera.projectionMatrixInverse.copy(view).invert(); }
-      if (u.uAperture.value > 0) { draw(downPass, half); draw(dofPass, blurred); draw(smoothPass, smooth); }
+      if (u.uAperture.value > 0) {
+        if (!more) {
+          fu.tPrevFocus.value = focus[turn].texture;
+          turn ^= 1;
+          draw(focusPass, focus[turn]);
+          u.tFocus.value = focus[turn].texture;
+        }
+        draw(downPass, half); draw(dofPass, blurred); draw(smoothPass, smooth); }
       let src = lit;
       mips.forEach((m, i) => {
         bloomDown.uniforms.tSrc.value = src.texture;

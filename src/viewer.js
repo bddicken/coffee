@@ -6,8 +6,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createPipeline } from './post.js';
 import { loadSetting, buildSetting, bakeShadow, ENV_PEAK, SHADOW, TOP_TILE } from './setting.js';
 import { finishMaterial, WORLD_GRAIN } from './materials.js';
-import { normalizeComponent } from './data.js';
+import { normalizeComponent, resolveLayers } from './data.js';
 import { buildOcclusion } from './occlusion.js';
+import { track, aim, advance, pose, planMotion } from './motion.js';
 
 export const FLOW_STYLES = {
   cold: { color: '#2f8cff', label: 'Cold water' },
@@ -42,14 +43,17 @@ function backdrop() {
 // Adds a rim glow for highlighted parts and a neutral x-ray look for ghosted ones.
 const focusDist = { value: 1 };
 function patchMaterial(material, env) {
-  const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 }, uGlass: { value: 0 }, uFocus: focusDist };
+  const u = { uGlow: { value: new THREE.Color() }, uGhost: { value: 0 }, uGlass: { value: 0 }, uFade: { value: 1 }, uFocus: focusDist };
   if (!material.isMeshStandardMaterial) return u;
   const grain = material.userData.worldGrain ? WORLD_GRAIN : '';
   const clear = material.userData.seeThrough;
-  material.customProgramCacheKey = () => `part${grain ? 'g' : ''}${clear ? material.opacity : ''}`;
+  // One premultiplied program serves solid and fading parts alike, so the first fade never stalls on a compile.
+  const shared = !clear && !material.transparent && !material.alphaTest && !material.transmission;
+  if (shared) Object.assign(material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  material.customProgramCacheKey = () => `part${grain ? 'g' : ''}${clear ? material.opacity : ''}${shared ? 's' : ''}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, env.uniforms);
-    shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost, uGlass, uFocus;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform vec3 uGlow;\nuniform float uGhost, uGlass, uFade, uFocus;\n' + shader.fragmentShader
       .replace('#include <envmap_physical_pars_fragment>', env.chunk)
       .replace('#include <lights_physical_fragment>', grain + '\n#include <lights_physical_fragment>')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -63,14 +67,16 @@ function patchMaterial(material, env) {
         clearcoatSpecularDirect = vec3(0.0);
         #endif`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        ${shared ? 'gl_FragColor.a = 1.0;' : ''}
         ${clear ? `vec3 spec = reflectedLight.indirectSpecular;
-        float shown = clamp(gl_FragColor.a / ${Math.max(material.opacity, 0.01).toFixed(3)}, 0.0, 1.0);
+        float shown = uFade;
         gl_FragColor = vec4(max(gl_FragColor.rgb - spec, 0.0) * gl_FragColor.a + spec * shown, mix(gl_FragColor.a, shown, rim * rim * rim * rim * 0.6));` : ''}
-        gl_FragColor = mix(gl_FragColor, vec4(gl_FragColor.rgb + uGlow * 0.4, gl_FragColor.a * (0.1 + 0.5 * rim * rim)), uGlass);
+        gl_FragColor = mix(gl_FragColor, vec4(gl_FragColor.rgb * 1.2 + uGlow * 0.4 + 0.08, gl_FragColor.a * (0.14 + 0.6 * rim * rim)), uGlass);
         // Fade ghosts between the camera and the subject so close-ups stay clear.
         float depthFade = smoothstep(0.45, 0.95, length(vViewPosition) / uFocus);
         gl_FragColor = mix(gl_FragColor, vec4(vec3(0.75), (0.01 + 0.1 * rim * rim) * mix(0.15, 1.0, depthFade)), uGhost);
-        ${clear ? 'gl_FragColor.rgb *= mix(1.0, gl_FragColor.a, max(uGhost, uGlass));' : ''}`);
+        ${clear ? 'gl_FragColor.rgb *= mix(1.0, gl_FragColor.a, max(uGhost, uGlass));' : ''}
+        ${shared ? 'gl_FragColor.a *= uFade; gl_FragColor.rgb *= gl_FragColor.a;' : ''}`);
   };
   return u;
 }
@@ -96,7 +102,7 @@ function flowMaterial(color, length, xray) {
   });
 }
 
-export async function createViewer(container, { modelUrl, components: manifest }, { onSelect, onProgress }) {
+export async function createViewer(container, { modelUrl, components: manifest, layers = [] }, { onSelect, onProgress }) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.transmissionResolutionScale = 0.5;
   renderer.shadowMap.enabled = true;
@@ -226,9 +232,10 @@ export async function createViewer(container, { modelUrl, components: manifest }
       owner = components.get(id);
       if (!owner) {
         const data = byId.get(id) ?? normalizeComponent({ id, layer: node.userData.layer, system: node.userData.system });
-        owner = { data, meshes: [], box: new THREE.Box3(), cur: { opacity: 1, ghost: 0, glass: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glass: 0, glow: 0 } };
+        owner = { data, layer: data.layer, meshes: [], roots: [], box: new THREE.Box3(), shown: track(1), cur: { opacity: 1, ghost: 0, glass: 0, glow: 0 }, to: { opacity: 1, ghost: 0, glass: 0, glow: 0 } };
         components.set(id, owner);
       }
+      if (!owner.roots.some((r) => r.node === node.parent)) owner.roots.push({ node, home: node.position.clone() });
     }
     if (node.isMesh) {
       node.castShadow = node.receiveShadow = true;
@@ -238,7 +245,8 @@ export async function createViewer(container, { modelUrl, components: manifest }
         const m = finish(src, !!node.geometry.attributes.uv).clone();
         m.forceSinglePass = true;
         if (crosses) Object.assign(m, { clippingPlanes: [clip], clipShadows: true });
-        return { m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, u: patchMaterial(m, env) };
+        const u = patchMaterial(m, env);
+        return { m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, u, shared: m.blending === THREE.CustomBlending };
       });
       node.material = Array.isArray(node.material) ? mats.map((x) => x.m) : mats[0].m;
       if (owner) {
@@ -251,6 +259,14 @@ export async function createViewer(container, { modelUrl, components: manifest }
     for (const child of node.children) walk(child, owner);
   })(model, null);
   for (const c of manifest) if (!components.has(c.id)) console.warn(`Component "${c.id}" is in the manifest but not in the model`);
+  const shells = resolveLayers(layers, [...components.values()].map((c) => c.data)).filter((l) => l.shell).map((l) => l.id);
+  for (const c of components.values()) {
+    c.panel = shells.includes(c.layer);
+    c.outer = c.layer === shells[0];
+    // World offsets expressed in each root's parent space.
+    for (const r of c.roots) r.toLocal = new THREE.Matrix3().setFromMatrix4(r.node.parent.matrixWorld).invert();
+  }
+  planMotion([...components.values()], bounds);
 
   scene.add(model);
   shadow.update();
@@ -270,10 +286,16 @@ export async function createViewer(container, { modelUrl, components: manifest }
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: radius * 0.1, maxDistance: radius * 9, maxPolarAngle: Math.PI * 0.52, maxTargetRadius: radius * 1.2 });
   controls.cursor.copy(center);
 
-  const post = createPipeline(renderer, scene, camera, { aoRadius: radius * 0.15, aoBox: full.clone().expandByScalar(radius * 0.4) });
+  const post = createPipeline(renderer, scene, camera, { aoRadius: radius * 0.15, aoBox: full.clone().expandByScalar(radius * 0.4), setting: { group: setting.group, backdrop: studio } });
   let inset = { left: 0, right: 0, top: 0, bottom: 0 };
+  const view = { ...inset }; // eases toward `inset`
   let needsRender = true;
   let scale = 1; // fraction of full resolution, lowered while motion is too slow
+  // Shift the projection so the model sits centered in the area the panels leave free.
+  function project() {
+    const w = container.clientWidth, h = container.clientHeight;
+    camera.setViewOffset(w, h, (view.right - view.left) / 2, (view.bottom - view.top) / 2, w, h);
+  }
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
     // About 4 megapixels at most.
@@ -282,15 +304,16 @@ export async function createViewer(container, { modelUrl, components: manifest }
     const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
     post.setSize(buf.x, buf.y);
     camera.aspect = w / h;
-    // Shift the projection so the model sits centered in the area the panels leave free.
-    camera.setViewOffset(w, h, (inset.right - inset.left) / 2, (inset.bottom - inset.top) / 2, w, h);
+    project();
     needsRender = true;
   }
   resize();
   addEventListener('resize', resize);
 
-  const SHOT_TAN = Math.tan(THREE.MathUtils.degToRad(FOV.inspect / 2));
-  let halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const tanOf = (fov) => Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const SHOT_TAN = tanOf(FOV.inspect);
+  // `halfTan` is the lens being headed for; `lensTan` is the one in use while the two views blend.
+  let halfTan = tanOf(camera.fov), lensTan = halfTan;
   function freeHalfTan() {
     const w = container.clientWidth, h = container.clientHeight;
     return halfTan * Math.max(0.3, Math.min(h - inset.top - inset.bottom, w - inset.left - inset.right) / h);
@@ -314,14 +337,16 @@ export async function createViewer(container, { modelUrl, components: manifest }
   let tween = null;
   function flyTo({ position, target }, instant = false) {
     if (instant || reducedMotion) {
-      camera.position.copy(position);
       controls.target.copy(target);
+      camera.position.subVectors(position, target).multiplyScalar(halfTan / lensTan).add(target);
       controls.update();
       tween = null;
       return;
     }
     const from = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    from.radius *= lensTan / SHOT_TAN;
     const to = new THREE.Spherical().setFromVector3(position.clone().sub(target));
+    to.radius *= halfTan / SHOT_TAN;
     to.theta = from.theta + THREE.MathUtils.euclideanModulo(to.theta - from.theta + Math.PI, Math.PI * 2) - Math.PI;
     tween = { t: 0, from, to, fromTarget: controls.target.clone(), toTarget: target.clone() };
   }
@@ -357,30 +382,44 @@ export async function createViewer(container, { modelUrl, components: manifest }
   // Visibility and highlighting
   const state = { isVisible: () => true, step: null, highlight: new Set(), shells: new Set(), below: false, stepBelow: false, inspect: false };
   let selected = null;
-  let reveal = 0;
+  let reveal = 0, started = false;
   function apply() {
     needsRender = true;
     for (const [id, c] of components) {
       const lit = state.highlight.has(id);
       c.to.opacity = lit || state.isVisible(c.data) ? 1 : 0;
+      // Outer layers leave first and return last.
+      const lag = c.panel ? (c.outer ? 0 : 0.25) + c.order * 0.3 : 0.1 + c.order * 0.25;
+      aim(c.shown, c.to.opacity, c.to.opacity ? Math.max(0, 0.45 - lag) : lag);
       // In the café the assembled machine stays solid; highlights only glow.
       c.to.glass = state.inspect && state.shells.has(id) ? 1 : 0;
       c.to.ghost = state.inspect && state.highlight.size > 0 && !lit && id !== selected ? 1 : 0;
       c.to.glow = id === selected ? 1.4 : lit ? c.lit : 0;
+      // Parts arriving from nothing start in their final look.
+      if (!started || c.shown.v === 0) Object.assign(c.cur, c.to);
+      if (!started) c.shown.v = c.shown.to;
+      c.painted = false;
     }
+    started = true;
   }
 
-  function paint({ cur, meshes }, pulse) {
-    const solid = cur.opacity * (1 - cur.ghost) * (1 - cur.glass);
+  const shift = new THREE.Vector3();
+  function paint({ cur, shown, meshes, roots, offset, panel }, pulse) {
+    const { away, opacity } = pose(shown.v, panel);
+    cur.opacity = opacity;
+    for (const r of roots) r.node.position.copy(r.home).add(shift.copy(offset).multiplyScalar(away).applyMatrix3(r.toLocal));
+    const solid = opacity * (1 - cur.ghost) * (1 - cur.glass);
     for (const { node, mats } of meshes) {
-      node.visible = cur.opacity > 0.01;
+      node.visible = opacity > 0.01;
       node.castShadow = solid > 0.5;
-      for (const { m, u, ...base } of mats) {
+      for (const { m, u, shared, ...base } of mats) {
         const transparent = base.transparent || solid < 1;
-        if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
-        m.depthWrite = base.depthWrite && solid > 0.5;
-        m.opacity = base.opacity * cur.opacity * (m.isMeshStandardMaterial ? 1 : 1 - 0.85 * Math.max(cur.ghost, cur.glass));
-        u.uGhost.value = cur.ghost * cur.opacity;
+        if (m.transparent !== transparent) { m.transparent = transparent; if (!shared) m.needsUpdate = true; }
+        // Fading parts keep hiding their own insides.
+        m.depthWrite = base.depthWrite && (1 - cur.ghost) * (1 - cur.glass) > 0.5 && opacity > 0.2;
+        m.opacity = shared ? base.opacity : base.opacity * opacity * (m.isMeshStandardMaterial ? 1 : 1 - 0.85 * Math.max(cur.ghost, cur.glass));
+        u.uFade.value = opacity;
+        u.uGhost.value = cur.ghost * (shared ? 1 : opacity);
         u.uGlass.value = cur.glass;
         u.uGlow.value.setRGB(1, 0.5, 0.15).multiplyScalar(cur.glow * pulse);
       }
@@ -429,65 +468,135 @@ export async function createViewer(container, { modelUrl, components: manifest }
   }
 
   // The café only frames the assembled machine; inspection happens against a plain backdrop.
-  function showSetting(on) {
-    setting.group.visible = on;
-    scene.background = on ? null : studio;
+  const blend = track(0);
+  let aperture = 0;
+  function setLens(k) {
+    const next = THREE.MathUtils.lerp(tanOf(FOV.exterior), SHOT_TAN, k);
     // Dolly with the lens change so the subject keeps its size on screen.
-    const before = halfTan;
-    camera.fov = on ? FOV.exterior : FOV.inspect;
-    halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.position.sub(controls.target).multiplyScalar(lensTan / next).add(controls.target);
+    lensTan = next;
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(next));
     camera.updateProjectionMatrix();
-    camera.position.sub(controls.target).multiplyScalar(before / halfTan).add(controls.target);
-    if (tween) { tween.from.radius *= before / halfTan; tween.to.radius *= before / halfTan; }
-    controls.maxDistance = (radius * 9 * SHOT_TAN) / halfTan;
+    controls.maxDistance = (radius * 9 * SHOT_TAN) / lensTan;
+    setting.group.visible = k === 0;
+    post.dissolve(k);
     // f/2.8 on a 24 mm tall sensor, in units of the largest blur (2% of the frame height).
-    const focal = 0.012 / halfTan;
-    post.uniforms.uAperture.value = on ? (focal * focal) / 2.8 / 0.024 / 2 / 0.02 : 0;
+    const focal = 0.012 / lensTan;
+    aperture = ((focal * focal) / 2.8 / 0.024 / 2 / 0.02) * (1 - k);
+    post.uniforms.uAperture.value = aperture;
   }
-  showSetting(true);
+  setLens(0);
+
+  // Autofocus meters the selected part, else the step's subject, else whatever surface is mid-view.
+  const corner = new THREE.Vector3(), rect = new THREE.Box2(), spot = new THREE.Vector2();
+  let refocus = 0, snapFocus = true;
+  function meter(box) {
+    rect.makeEmpty();
+    let near = Infinity, far = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(camera.matrixWorldInverse);
+      near = Math.min(near, -corner.z); far = Math.max(far, -corner.z);
+      corner.z = Math.min(corner.z, -camera.near);
+      corner.applyMatrix4(camera.projectionMatrix);
+      rect.expandByPoint(spot.set(corner.x * 0.5 + 0.5, corner.y * 0.5 + 0.5));
+    }
+    return { near: Math.max(near, camera.near), far };
+  }
+  const subject = new THREE.Box3();
+  const body = bounds.clone();
+  body.min.y = radius * 0.05;
+  function aimFocus() {
+    const { uMeter, uRange, uBand, uBody } = post.focus;
+    camera.updateMatrixWorld();
+    const dist = focusDist.value;
+    subject.makeEmpty();
+    if (selected) subject.copy(components.get(selected).box);
+    else for (const id of state.highlight) subject.union(components.get(id).box);
+    uBand.value.set(radius * 0.16, 0.12);
+    // Maps the volume that may hold focus onto the unit cube.
+    const hold = (b) => {
+      const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).multiplyScalar(0.5).addScalar(radius * 0.02);
+      uBody.value.makeScale(1 / s.x, 1 / s.y, 1 / s.z).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+    };
+    if (!subject.isEmpty()) {
+      const { near, far } = meter(subject);
+      rect.intersect(new THREE.Box2(new THREE.Vector2(0, 0), new THREE.Vector2(1, 1)));
+      if (!rect.isEmpty() && far > camera.near) {
+        const c = rect.getCenter(new THREE.Vector2()), s = rect.getSize(new THREE.Vector2());
+        hold(subject);
+        uMeter.value.set(c.x, c.y, s.x * 0.4, s.y * 0.4);
+        // Keep all of a small subject sharp.
+        const whole = 1 - THREE.MathUtils.smoothstep(far - near, radius * 0.5, radius * 1.2);
+        uRange.value.set(near - radius * 0.02, far + radius * 0.02, (near + far) / 2, whole);
+        return;
+      }
+    }
+    const { near, far } = meter(bounds);
+    hold(body);
+    corner.copy(controls.target).project(camera);
+    const aspect = camera.aspect;
+    uMeter.value.set(corner.x * 0.5 + 0.5, corner.y * 0.5 + 0.5, 0.09 / aspect, 0.09);
+    uRange.value.set(near, far, dist, 0);
+    // From afar the whole body stays sharp.
+    uBand.value.y = THREE.MathUtils.lerp(0.12, 0.2, THREE.MathUtils.smoothstep(dist / radius, 2, 5));
+  }
 
   // Loop
   const timer = new THREE.Timer();
   const sph = new THREE.Spherical();
   const lastView = new THREE.Matrix4();
-  let shadowDirty = true, castersDirty = false, slow = 0, still = 0, motionScale = 1, rendered = false;
+  let shadowDirty = true, castersDirty = false, slow = 0, still = 0, motionScale = 1, rendered = false, sinceShadow = 0;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const raw = timer.getDelta(), dt = Math.min(raw, 0.5);
+    // A long frame, such as the first after idling, must not skip the animation.
+    const tick = reducedMotion ? 1e3 : rendered ? Math.min(raw, 1 / 20) : 1 / 60;
     const t = timer.getElapsed();
+    let busy = false, settling = false;
+    if (advance(blend, tick, 0.9)) { setLens(ease(blend.v)); busy = true; }
+    for (const side in inset) {
+      const d = inset[side] - view[side];
+      if (d === 0) continue;
+      view[side] = Math.abs(d) < 0.5 ? inset[side] : view[side] + d * (1 - Math.exp(-tick * 8));
+      project(); busy = true;
+    }
     if (tween) {
-      tween.t = Math.min(1, tween.t + dt / 1.3);
+      tween.t = Math.min(1, tween.t + Math.min(dt, 0.1) / 1.3);
       const k = ease(tween.t), { from, to } = tween;
-      sph.set(THREE.MathUtils.lerp(from.radius, to.radius, k), THREE.MathUtils.lerp(from.phi, to.phi, k), THREE.MathUtils.lerp(from.theta, to.theta, k));
+      sph.set((THREE.MathUtils.lerp(from.radius, to.radius, k) * SHOT_TAN) / lensTan, THREE.MathUtils.lerp(from.phi, to.phi, k), THREE.MathUtils.lerp(from.theta, to.theta, k));
       controls.target.lerpVectors(tween.fromTarget, tween.toTarget, k);
       camera.position.setFromSpherical(sph).add(controls.target);
       if (tween.t === 1) tween = null;
     }
     controls.update();
     camera.updateMatrixWorld();
-    let busy = !lastView.equals(camera.matrixWorld), settling = false;
+    busy ||= !lastView.equals(camera.matrixWorld);
     lastView.copy(camera.matrixWorld);
 
-    const k = reducedMotion ? 1 : 1 - Math.exp(-dt * 7);
+    const k = reducedMotion ? 1 : 1 - Math.exp(-tick * 7);
     const pulse = 0.85 + 0.15 * Math.sin(t * 3);
     for (const c of components.values()) {
       let dirty = !c.painted || c.cur.glow > 0;
-      for (const key in c.to) {
+      if (advance(c.shown, tick, c.panel ? 0.9 : 0.6)) { dirty = settling = shadowDirty = castersDirty = true; }
+      for (const key of ['ghost', 'glass', 'glow']) {
         const d = c.to[key] - c.cur[key];
         if (d === 0) continue;
         c.cur[key] = Math.abs(d) < 0.005 ? c.to[key] : c.cur[key] + d * k;
         dirty = settling = shadowDirty = true;
-        if (key === 'opacity') castersDirty = true;
       }
       if (dirty) { paint(c, pulse); busy = true; }
       c.painted = true;
     }
-    const revealTo = state.below ? 1 : 0;
+    // Parts under the counter wait until the counter has mostly dissolved.
+    const revealTo = state.below && blend.v > 0.6 ? 1 : 0;
     if (reveal !== revealTo) {
-      reveal = Math.abs(revealTo - reveal) < 0.005 ? revealTo : reveal + (revealTo - reveal) * k;
+      reveal = Math.abs(revealTo - reveal) < 0.005 ? revealTo : reveal + (revealTo - reveal) * (revealTo ? k : Math.min(1, k * 2));
       settling = shadowDirty = busy = true;
     }
     busy ||= flows.children.length > 0;
+    // Keep drawing until the focus has settled.
+    if (busy || needsRender) refocus = aperture > 0 && !reducedMotion ? 1 : 0;
+    else if (refocus > 0) { refocus -= tick; busy = true; }
 
     // Trade resolution for frame rate while things move; sharpen again at rest.
     if (busy) {
@@ -496,27 +605,27 @@ export async function createViewer(container, { modelUrl, components: manifest }
       if (slow > 30 && motionScale > 0.6) { motionScale = Math.max(0.6, motionScale * 0.8); slow = 0; }
     } else still += raw;
     const want = busy || still < 0.3 ? motionScale : 1;
-    if (want !== scale && !post.fading) { scale = want; resize(); }
-    rendered = busy || needsRender || post.fading;
+    if (want !== scale) { scale = want; resize(); }
+    rendered = busy || needsRender;
     if (!rendered) {
       if (want === scale && post.settling) post.render(true);
       return;
     }
     needsRender = false;
 
-    // Shadows of a dense model are costly, so refresh them when a transition ends.
-    if (!settling) {
-      if (shadowDirty) renderer.shadowMap.needsUpdate = true;
-      if (castersDirty && !state.inspect) { shadow.update(); castersDirty = false; }
-      shadowDirty = false;
-    }
+    // Shadows of a dense model are costly, so follow moving parts at a lower rate and settle when they stop.
+    sinceShadow += raw;
+    if (shadowDirty && (!settling || sinceShadow > 0.1)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; sinceShadow = 0; }
+    if (castersDirty && !settling && !state.inspect) { shadow.update(); castersDirty = false; }
     clip.constant = radius * 0.002 - reveal * full.min.y * 1.05;
     focusDist.value = camera.position.distanceTo(controls.target);
     grid.visible = reveal > 0.01;
     grid.material.opacity = 0.12 * reveal;
-    // Keep the whole body sharp from afar and narrow the focus for close-ups.
-    const depthOfFocus = Math.min(radius * 0.6, focusDist.value * 0.15);
-    post.uniforms.uFocus.value.set(Math.max(focusDist.value - depthOfFocus, 0.01), focusDist.value + depthOfFocus);
+    if (aperture > 0) {
+      aimFocus();
+      post.focus.uEase.value = snapFocus || reducedMotion || blend.v !== blend.to ? 1 : 1 - Math.exp(-tick * 7);
+      snapFocus = false;
+    } else snapFocus = true;
     setting.update(camera.position);
     for (const { material: { uniforms } } of flows.children) {
       uniforms.uTime.value = t;
@@ -548,10 +657,14 @@ export async function createViewer(container, { modelUrl, components: manifest }
   return {
     components: [...components.values()].map((c) => c.data),
     select,
-    setInset(next) { inset = next; resize(); },
+    setInset(next) {
+      inset = next;
+      if (!started || reducedMotion) { Object.assign(view, inset); project(); }
+      needsRender = true;
+    },
     // `below` means the outer shell is off: it reveals parts under the floor and swaps the café for a plain backdrop.
     // A step reveals those parts when its subject reaches down there.
-    setView({ isVisible, step = null, below = false }) {
+    setView({ isVisible, step = null, below = false, xray = [] }) {
       const lit = (step?.components ?? []).filter((id) => components.has(id)).map((id) => components.get(id));
       const entered = step !== state.step;
       if (entered) {
@@ -561,13 +674,15 @@ export async function createViewer(container, { modelUrl, components: manifest }
         state.stepBelow = !!step && ((step.camera && Math.min(step.camera.position[1], step.camera.target[1]) < belowY) ||
           lit.some((c) => c.box.min.y < belowY) || step.flows.some((f) => f.points.some((p) => p[1] < belowY)));
       }
+      if (!step) state.shells = new Set(xray);
       state.isVisible = isVisible;
-      setBelow(step ? state.stepBelow : below);
+      setBelow(step ? state.stepBelow : below && [...components.values()].some((c) => c.box.min.y < belowY && isVisible(c.data)));
       const inspect = below || state.below;
       if (inspect !== state.inspect) {
         state.inspect = inspect;
-        post.crossfade(reducedMotion ? 0 : 0.5);
-        showSetting(!inspect);
+        halfTan = tanOf(inspect ? FOV.inspect : FOV.exterior);
+        aim(blend, inspect ? 1 : 0);
+        if (reducedMotion || !started) { blend.v = blend.to; setLens(blend.v); }
       }
       if (entered) {
         const shot = step && shotFor(step);
@@ -576,12 +691,19 @@ export async function createViewer(container, { modelUrl, components: manifest }
         // Small parts get a stronger glow so they stay findable.
         for (const c of lit) c.lit = THREE.MathUtils.lerp(0.9, 0.5, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.2));
       }
+      // A part that leaves takes its selection with it.
+      if (selected && !state.highlight.has(selected) && !isVisible(components.get(selected).data)) { selected = null; onSelect(null); }
       apply();
       // The occupancy grid only describes the complete model on the counter.
       env.uniforms.uOcclusion.value = !state.inspect && [...components.values()].every((c) => c.to.opacity || c.box.max.y < 0) ? 1 : 0;
     },
     hasBelow,
-    home(instant) { flyTo(frame(bounds), instant); },
+    home(instant) { flyTo(frame(bounds, 1.15), instant); },
+    frameShown() {
+      const box = new THREE.Box3();
+      for (const c of components.values()) if (c.to.opacity) box.union(c.box);
+      flyTo(frame(box.isEmpty() ? bounds : box, 1.15, new THREE.Vector3(0.5, 0.55, 1).normalize()));
+    },
     showAll() { flyTo(frame(full, 1.3)); },
     focus(step) { flyTo(shotFor(step)); },
   };
