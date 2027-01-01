@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coffee Guide</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="status" role="status">Loading…</div>
+
+    <div id="ui" hidden>
+      <header>
+        <h1 id="title"></h1>
+        <select id="entries" aria-label="Choose an entry" hidden></select>
+      </header>
+
+      <aside id="panel" class="glass" aria-live="polite" hidden>
+        <section id="info" aria-label="Selected part" hidden>
+          <button id="info-close" class="close" aria-label="Close details">×</button>
+          <h2 id="info-title"></h2>
+          <p id="info-body"></p>
+        </section>
+        <section id="tour" aria-label="Walkthrough" hidden></section>
+      </aside>
+
+      <nav id="dock" aria-label="Controls">
+        <div id="views" class="glass" role="group" aria-label="View"></div>
+        <button id="start" class="glass" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z"/></svg>Walkthrough</button>
+      </nav>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
