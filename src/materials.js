@@ -4,9 +4,9 @@ import * as THREE from 'three';
 const FINISHES = {
   stainless_brushed: { anisotropy: 0.5 },
   gauge_face: { clearcoat: 1, clearcoatRoughness: 0.03 },
-  // Lit keys and digits need to exceed the bloom threshold to glow as in photos.
-  display_red: { glow: 2.5 },
-  led_white: { glow: 2 },
+  // Fixed emission whatever the file says. The tint softens pure red toward how lit keys photograph.
+  display_red: { glow: 1.1, tint: [1, 2, 5] },
+  led_white: { glow: 2.5 },
   logo_red: { clearcoat: 0.8, clearcoatRoughness: 0.12 },
   label_plate: { clearcoat: 0.5, clearcoatRoughness: 0.2 },
   plastic_black: { clearcoat: 0.3, clearcoatRoughness: 0.2 },
@@ -24,9 +24,10 @@ export function finishMaterial(src, hasUv = true, glazed = false) {
     return Object.assign(src, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   }
   const name = Object.keys(FINISHES).find((n) => src.name.startsWith(n) && /^($|[._\-\s])/.test(src.name.slice(n.length)));
-  const { glow, ...finish } = FINISHES[name] ?? {};
+  const { glow, tint = [1, 1, 1], ...finish } = FINISHES[name] ?? {};
   if (glow) {
-    src.emissiveIntensity *= glow;
+    src.emissiveIntensity = glow;
+    src.emissive.multiply(new THREE.Color(...tint));
     return src;
   }
   if (!name && !(src.anisotropy > 0 && !hasUv)) return src;

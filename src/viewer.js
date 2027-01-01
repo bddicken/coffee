@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createPipeline } from './post.js';
-import { loadSetting, buildSetting, bakeShadow, ENV_PEAK, SHADOW } from './setting.js';
+import { loadSetting, buildSetting, bakeShadow, ENV_PEAK, SHADOW, TOP_TILE } from './setting.js';
 import { finishMaterial, WORLD_GRAIN } from './materials.js';
 import { normalizeComponent } from './data.js';
 import { buildOcclusion } from './occlusion.js';
@@ -19,6 +19,8 @@ export const FLOW_STYLES = {
 };
 export const flowStyle = (type) => FLOW_STYLES[type] ?? { color: '#3cc8a0', label: type };
 
+// Vertical fields of view: about 56 mm on the counter, and the 40° that authored close-ups assume for inspection.
+const FOV = { exterior: 24, inspect: 40 };
 const HOME_DIR = new THREE.Vector3(0.55, 0.24, 1).normalize();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -156,7 +158,7 @@ export async function createViewer(container, { modelUrl, components: manifest }
   const setting = buildSetting(assets, { envMap: probe, aniso: maxAniso, shadow });
   const env = {
     uniforms: { uOcclusion: { value: 1 }, tOcc: { value: occ.texture }, ...setting.counter },
-    chunk: `uniform float uOcclusion; uniform highp sampler3D tOcc; uniform sampler2D tShadow, tStone; uniform vec4 uShadowRect, uCounter;\n` + THREE.ShaderChunk.envmap_physical_pars_fragment
+    chunk: `uniform float uOcclusion; uniform highp sampler3D tOcc; uniform sampler2D tShadow, tTop; uniform vec4 uShadowRect, uCounter;\n` + THREE.ShaderChunk.envmap_physical_pars_fragment
       .replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI * envMapColor.rgb * envMapIntensity * 1.15;')
       .replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
         `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
@@ -178,18 +180,18 @@ export async function createViewer(container, { modelUrl, components: manifest }
             t += max( CELL * 0.8, t * 0.2 );
           }
         }
-        // Downward rays that land on the countertop pick up the stone, mixed with the room its polish mirrors.
-        vec3 stone = vec3( 0.0 );
+        // Downward rays that land on the countertop pick up its color, mixed with the room its finish mirrors.
+        vec3 top = vec3( 0.0 );
         float onCounter = 0.0;
         if ( uOcclusion > 0.0 && reflectVec.y < 0.0 && wp.y > 0.0 ) {
           float d = wp.y / max( -reflectVec.y, 1e-3 );
           vec2 h = wp.xz + reflectVec.xz * d;
           vec2 edge = min( h - uCounter.xy, uCounter.zw - h );
           float soft = 0.01 + d * ( 0.1 + roughness * 0.6 );
-          onCounter = 0.65 * smoothstep( -soft, soft, min( edge.x, edge.y ) );
+          onCounter = 0.45 * smoothstep( -soft, soft, min( edge.x, edge.y ) );
           vec2 sh = textureLod( tShadow, ( h - uShadowRect.xy ) * uShadowRect.zw, 0.0 ).rg;
-          vec3 albedo = textureLod( tStone, h / 1.5, 3.0 + log2( 1.0 + d * roughness * 400.0 ) ).rgb;
-          stone = mix( vec3( dot( albedo, vec3( 0.33 ) ) ), albedo, 0.6 ) * 1.8 * ${SHADOW};
+          vec3 albedo = textureLod( tTop, h / ${TOP_TILE.toFixed(2)}, 3.0 + log2( 1.0 + d * roughness * 400.0 ) ).rgb;
+          top = mix( vec3( dot( albedo, vec3( 0.33 ) ) ), albedo, 0.45 ) * 1.6 * ${SHADOW};
         }
         // A nearby proxy sphere gives flat panels some parallax.
         vec3 rel = wp - ${vec(center.toArray())};
@@ -197,7 +199,7 @@ export async function createViewer(container, { modelUrl, components: manifest }
       .replace('return envMapColor.rgb * envMapIntensity;', `
         // shortcut: blocked rays bounce upward off an assumed horizontal surface, trace a real second bounce if recesses look flat.
         vec3 bounce = textureLod( envMap, normalize( vec3( reflectVec.x, abs( reflectVec.y ) + 0.25, reflectVec.z ) ), roughnessToMip( max( roughness, 0.4 ) ) ).rgb;
-        return mix( mix( envMapColor.rgb * envMapIntensity, stone, onCounter ), bounce * tone * 0.9 * envMapIntensity, blocked * 0.8 );`),
+        return mix( mix( envMapColor.rgb * envMapIntensity, top, onCounter ), bounce * tone * 0.9 * envMapIntensity, blocked * 0.8 );`),
   };
   const finished = new Map();
   let glazed = false;
@@ -263,7 +265,7 @@ export async function createViewer(container, { modelUrl, components: manifest }
   scene.add(flows);
 
   // Camera and controls
-  const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, radius * 0.03, Math.max(radius * 40, 30));
+  const camera = new THREE.PerspectiveCamera(FOV.exterior, container.clientWidth / container.clientHeight, radius * 0.03, Math.max(radius * 40, 30));
   const controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: radius * 0.1, maxDistance: radius * 9, maxPolarAngle: Math.PI * 0.52, maxTargetRadius: radius * 1.2 });
   controls.cursor.copy(center);
@@ -287,7 +289,8 @@ export async function createViewer(container, { modelUrl, components: manifest }
   resize();
   addEventListener('resize', resize);
 
-  const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const SHOT_TAN = Math.tan(THREE.MathUtils.degToRad(FOV.inspect / 2));
+  let halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   function freeHalfTan() {
     const w = container.clientWidth, h = container.clientHeight;
     return halfTan * Math.max(0.3, Math.min(h - inset.top - inset.bottom, w - inset.left - inset.right) / h);
@@ -360,8 +363,9 @@ export async function createViewer(container, { modelUrl, components: manifest }
     for (const [id, c] of components) {
       const lit = state.highlight.has(id);
       c.to.opacity = lit || state.isVisible(c.data) ? 1 : 0;
-      c.to.glass = state.shells.has(id) ? 1 : 0;
-      c.to.ghost = state.highlight.size > 0 && !lit && id !== selected ? 1 : 0;
+      // In the café the assembled machine stays solid; highlights only glow.
+      c.to.glass = state.inspect && state.shells.has(id) ? 1 : 0;
+      c.to.ghost = state.inspect && state.highlight.size > 0 && !lit && id !== selected ? 1 : 0;
       c.to.glow = id === selected ? 1.4 : lit ? c.lit : 0;
     }
   }
@@ -428,7 +432,17 @@ export async function createViewer(container, { modelUrl, components: manifest }
   function showSetting(on) {
     setting.group.visible = on;
     scene.background = on ? null : studio;
-    post.uniforms.uAperture.value = on ? 2.4 : 0;
+    // Dolly with the lens change so the subject keeps its size on screen.
+    const before = halfTan;
+    camera.fov = on ? FOV.exterior : FOV.inspect;
+    halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.updateProjectionMatrix();
+    camera.position.sub(controls.target).multiplyScalar(before / halfTan).add(controls.target);
+    if (tween) { tween.from.radius *= before / halfTan; tween.to.radius *= before / halfTan; }
+    controls.maxDistance = (radius * 9 * SHOT_TAN) / halfTan;
+    // f/2.8 on a 24 mm tall sensor, in units of the largest blur (2% of the frame height).
+    const focal = 0.012 / halfTan;
+    post.uniforms.uAperture.value = on ? (focal * focal) / 2.8 / 0.024 / 2 / 0.02 : 0;
   }
   showSetting(true);
 
@@ -484,7 +498,10 @@ export async function createViewer(container, { modelUrl, components: manifest }
     const want = busy || still < 0.3 ? motionScale : 1;
     if (want !== scale && !post.fading) { scale = want; resize(); }
     rendered = busy || needsRender || post.fading;
-    if (!rendered) return;
+    if (!rendered) {
+      if (want === scale && post.settling) post.render(true);
+      return;
+    }
     needsRender = false;
 
     // Shadows of a dense model are costly, so refresh them when a transition ends.
@@ -498,7 +515,7 @@ export async function createViewer(container, { modelUrl, components: manifest }
     grid.visible = reveal > 0.01;
     grid.material.opacity = 0.12 * reveal;
     // Keep the whole body sharp from afar and narrow the focus for close-ups.
-    const depthOfFocus = Math.min(radius * 0.65, focusDist.value * 0.4);
+    const depthOfFocus = Math.min(radius * 0.6, focusDist.value * 0.15);
     post.uniforms.uFocus.value.set(Math.max(focusDist.value - depthOfFocus, 0.01), focusDist.value + depthOfFocus);
     setting.update(camera.position);
     for (const { material: { uniforms } } of flows.children) {
@@ -511,8 +528,8 @@ export async function createViewer(container, { modelUrl, components: manifest }
   function shotFor(step) {
     if (step.camera) {
       const target = v3(step.camera.target);
-      // Authored shots assume a landscape view; back off when the free area is narrower.
-      const position = v3(step.camera.position).sub(target).multiplyScalar(halfTan / freeHalfTan()).add(target);
+      // Authored shots assume a landscape view; back off when the free area or the lens is narrower.
+      const position = v3(step.camera.position).sub(target).multiplyScalar(SHOT_TAN / freeHalfTan()).add(target);
       return { position, target };
     }
     const box = new THREE.Box3();
@@ -532,27 +549,32 @@ export async function createViewer(container, { modelUrl, components: manifest }
     components: [...components.values()].map((c) => c.data),
     select,
     setInset(next) { inset = next; resize(); },
-    // `below` reveals parts under the floor; a step reveals them when its subject reaches down there.
+    // `below` means the outer shell is off: it reveals parts under the floor and swaps the café for a plain backdrop.
+    // A step reveals those parts when its subject reaches down there.
     setView({ isVisible, step = null, below = false }) {
       const lit = (step?.components ?? []).filter((id) => components.has(id)).map((id) => components.get(id));
-      if (step !== state.step) {
+      const entered = step !== state.step;
+      if (entered) {
         state.step = step;
         state.highlight = new Set(lit.map((c) => c.data.id));
         state.shells = new Set(lit.filter((o) => lit.some((i) => i !== o && encloses(o, i))).map((c) => c.data.id));
-        const shot = step && shotFor(step);
-        const dist = shot ? (shot.position.distanceTo(shot.target) * freeHalfTan()) / halfTan : 1;
-        setFlows(step?.flows ?? [], dist);
-        // Small parts get a stronger glow so they stay findable.
-        for (const c of lit) c.lit = THREE.MathUtils.lerp(0.9, 0.5, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.2));
-        state.stepBelow = !!step && (shot.target.y < belowY || lit.some((c) => c.box.min.y < belowY) || step.flows.some((f) => f.points.some((p) => p[1] < belowY)));
+        state.stepBelow = !!step && ((step.camera && Math.min(step.camera.position[1], step.camera.target[1]) < belowY) ||
+          lit.some((c) => c.box.min.y < belowY) || step.flows.some((f) => f.points.some((p) => p[1] < belowY)));
       }
       state.isVisible = isVisible;
       setBelow(step ? state.stepBelow : below);
-      const inspect = below || state.below || state.highlight.size > 0 || flows.children.length > 0 || (step && shotFor(step).position.y < 0);
-      if (!!inspect !== state.inspect) {
-        state.inspect = !!inspect;
+      const inspect = below || state.below;
+      if (inspect !== state.inspect) {
+        state.inspect = inspect;
         post.crossfade(reducedMotion ? 0 : 0.5);
-        showSetting(!state.inspect);
+        showSetting(!inspect);
+      }
+      if (entered) {
+        const shot = step && shotFor(step);
+        const dist = shot ? (shot.position.distanceTo(shot.target) * freeHalfTan()) / SHOT_TAN : 1;
+        setFlows(step?.flows ?? [], dist);
+        // Small parts get a stronger glow so they stay findable.
+        for (const c of lit) c.lit = THREE.MathUtils.lerp(0.9, 0.5, THREE.MathUtils.smoothstep(c.box.getSize(new THREE.Vector3()).length() / dist, 0.06, 0.2));
       }
       apply();
       // The occupancy grid only describes the complete model on the counter.

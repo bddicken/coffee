@@ -17,6 +17,9 @@ test('adds finishes to shared materials and keeps authored ones', () => {
   assert.equal(finishMaterial(other), other);
   const dial = new THREE.MeshStandardMaterial({ name: 'gauge_face' });
   assert.equal(finishMaterial(dial, true, true), dial);
+
+  const key = (emissiveIntensity) => finishMaterial(new THREE.MeshStandardMaterial({ name: 'display_red', emissive: 0xff2a1a, emissiveIntensity })).emissiveIntensity;
+  assert.equal(key(10), key(0.5));
 });
 
 test('fills the occupancy grid across large and sliver triangles', () => {

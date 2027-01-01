@@ -59,7 +59,8 @@ async function start() {
     const shell = layers.filter((l) => l.shell);
     $('exterior').setAttribute('aria-pressed', shell.every((l) => shownLayers.has(l.id)));
     $('strip').setAttribute('aria-pressed', shell.every((l) => !shownLayers.has(l.id)));
-    const below = shell.some((l) => !shownLayers.has(l.id));
+    // Only the outermost shell layer counts, so hiding insulation alone keeps the machine assembled.
+    const below = shell.length > 0 && !shownLayers.has(shell[0].id);
     $('below').hidden = !(viewer.hasBelow && below && stepIndex < 0);
     viewer.setView({ isVisible, step: steps[stepIndex], below });
   }

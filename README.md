@@ -23,15 +23,15 @@ Parsing lives in `src/data.js`.
 
 glTF binary in meters, Y-up, front facing +Z, origin at floor center. Each component is a node named by its id with extras `{ "id", "layer", "system" }`. Child meshes belong to that component. Draco and meshopt compression are supported.
 
-The floor sits at y = 0 and the default view frames only what is above it. Geometry below y = 0, such as an under-counter pump, is hidden in the exterior view. It appears when the shell is stripped and in walkthrough steps whose components, flows or camera target reach below the floor.
+The floor sits at y = 0 and the default view frames only what is above it. Geometry below y = 0, such as an under-counter pump, is hidden in the exterior view. It appears when the shell is stripped and in walkthrough steps whose components, flows or camera reach below the floor.
 
 ### Materials
 
-glTF PBR materials load as authored, including `KHR_materials_clearcoat`, `anisotropy`, `transmission` and `emissive_strength`. `src/materials.js` adjusts them by shared material name. It adds horizontal brushed anisotropy to `stainless_brushed` and clearcoat to `gauge_face`, `logo_red`, `label_plate`, `plastic_black` and `pcb_green` when the file has none, and boosts the emission of `display_red` and `led_white` so they glow. Materials with a constant alpha below 1, such as `glass_clear`, keep full-strength reflections, and models with a `glass*` material skip the clearcoat on `gauge_face`.
+glTF PBR materials load as authored, including `KHR_materials_clearcoat`, `anisotropy`, `transmission` and `emissive_strength`. `src/materials.js` adjusts them by shared material name. It adds horizontal brushed anisotropy to `stainless_brushed` and clearcoat to `gauge_face`, `logo_red`, `label_plate`, `plastic_black` and `pcb_green` when the file has none, and sets the emission of `display_red` and `led_white` to a fixed level. Materials with a constant alpha below 1, such as `glass_clear`, keep full-strength reflections, and models with a `glass*` material skip the clearcoat on `gauge_face`.
 
 ## Setting and rendering
 
-The exterior view places the model on a café counter whose top is at y = 0, spanning x -1.9 to 3.0 and z -0.4 to 0.6. The café gives way to a plain backdrop when the shell is stripped and in walkthrough steps that highlight components, show flows or go below the counter.
+The exterior view places the model on a café counter whose top is at y = 0, spanning x -1.9 to 3.0 and z -0.4 to 0.6. The café stays in view while the outermost shell layer is shown, including walkthrough steps that list it in `Layers`. It gives way to a plain backdrop when the shell is stripped and in steps that reach below the counter.
 
 `public/setting/` holds the café with lighting baked in Cycles and the graded environment map that lights the model. In the exterior view, the model also reflects the countertop, and a coarse occupancy grid built at load (`src/occlusion.js`) lets the body block its own reflections. To rebuild it (needs Blender 5.2 and Python with numpy and Pillow):
 
@@ -42,7 +42,7 @@ blender -b --python scripts/setting/cafe.py -- bake   # or `-- preview`
 python3 scripts/setting/env.py
 ```
 
-Sources are CC0: Poly Haven (`epping_forest_01`, `poly_haven_studio`, `walnut_veneer`, `oak_veneer_01`, `plastered_wall_03`, `terrazzo_tiles`, `rough_linen`, `pachira_aquatica_01`, `potted_plant_04`, `ceramic_vase_02`, `modern_arm_chair_01`) and ambientCG (`Marble014`).
+Sources are CC0 from Poly Haven (`epping_forest_01`, `poly_haven_studio`, `walnut_veneer`, `oak_veneer_01`, `plastered_wall_03`, `terrazzo_tiles`, `rough_linen`, `pachira_aquatica_01`, `potted_plant_04`, `ceramic_vase_02`, `modern_arm_chair_01`).
 
 ## `manifest.json`
 
@@ -93,9 +93,9 @@ Each `##` heading starts a step. Every field is optional and must sit on a singl
 | Field | Meaning |
 | --- | --- |
 | `Pressure`, `Temperature` | Free text shown as a readout. |
-| `Components` | Component ids to highlight. They are always shown; everything else is ghosted. A highlighted part that encloses another highlighted part, like a boiler around its element, turns translucent. |
+| `Components` | Component ids to highlight. They are always shown; everything else is ghosted, except in the café, where the machine stays solid. A highlighted part that encloses another highlighted part, like a boiler around its element, turns translucent. |
 | `Layers` | Layer ids visible in this step. Default: all non-shell layers. |
-| `Camera` | `[position] -> [target]`, framed for a 40° vertical field of view. Default: frame the highlighted components and flows. |
+| `Camera` | `[position] -> [target]`, framed for a 40° vertical field of view. In the café the camera backs off to keep that framing through its longer lens. Default: frame the highlighted components and flows. |
 | `Flow (type)` | Two or more points in flow direction. Repeat for several flows. Types: `cold`, `hot`, `coffee`, `steam`, `heat`, `drain`; others get a default color. |
 
 Coordinates are `[x, y, z]` in the model's space.

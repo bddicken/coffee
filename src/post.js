@@ -16,6 +16,10 @@ export function fullscreen(fragmentShader, uniforms) {
   return new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false });
 }
 
+// Sub-pixel offsets averaged once the view rests. Spread over 1.5 pixels to suppress moiré on fine geometry.
+const JITTER = 12;
+const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return (r - 0.5) * 1.5; };
+
 const target = (opts = {}) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...opts });
 
 // One geometry pass into an HDR target; occlusion, depth of field, bloom and grading derive from it.
@@ -31,28 +35,35 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
   const u = {
     tColor: { value: hdr.texture }, tDepth: { value: depth }, tAO: { value: ao.gtaoMap },
     uTexel: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2(camera.near, camera.far) },
-    uAO: { value: 1 }, uFocus: { value: new THREE.Vector2(1, 2) }, uAperture: { value: 0 },
+    uAO: { value: 1 }, uFocus: { value: new THREE.Vector2(1, 2) }, uAperture: { value: 0 }, uFrame: { value: 0 },
     toneMappingExposure: { value: 1 }, uBloom: { value: 0.07 }, uVignette: { value: 0.15 },
   };
   const COC = `
     uniform vec2 uFocus; uniform float uAperture;
-    // Sharp inside the focus range, easing out behind and in front of it.
+    // Thin-lens blur: grows with the inverse distance outside the sharp range.
     float coc(float d) {
-      float off = d > uFocus.y ? 1.0 - uFocus.y / d : d < uFocus.x ? -(uFocus.x / d - 1.0) * 0.8 : 0.0;
+      float off = d > uFocus.y ? 1.0 / uFocus.y - 1.0 / d : d < uFocus.x ? 1.0 / uFocus.x - 1.0 / d : 0.0;
       return clamp(off * uAperture, -1.0, 1.0);
     }`;
 
-  const lit = target();
+  const lit = target(), sum = target();
   const litPass = fullscreen(`${COMMON}
-    uniform sampler2D tAO; uniform float uAO;
+    uniform sampler2D tAO, tSum; uniform float uAO, uFrame;
     void main() {
       vec3 c = texture2D(tColor, vUv).rgb;
       c = any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 60.0);
       float o = mix(1.0, texture2D(tAO, vUv).r, uAO);
       // Keep highlights from going muddy in occluded areas.
       o = mix(o, 1.0, smoothstep(2.0, 8.0, dot(c, vec3(0.33))));
-      gl_FragColor = vec4(c * o, 1.0);
-    }`, u);
+      c *= o;
+      if (uFrame > 0.0) {
+        // Average in a compressed range so single bright samples cannot sparkle.
+        vec3 p = texture2D(tSum, vUv).rgb;
+        vec3 m = mix(p / (1.0 + p), c / (1.0 + c), 1.0 / (uFrame + 1.0));
+        c = m / max(1.0 - m, 1e-3);
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`, { ...u, tSum: { value: sum.texture } });
 
   const half = target(), blurred = target(), smooth = target();
   const fromLit = { ...u, tColor: { value: lit.texture } };
@@ -67,12 +78,12 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
       gl_FragColor = vec4(c / wsum, k * 0.25);
     }`, fromLit);
   const dofPass = fullscreen(`${COMMON}
-    uniform float uMaxBlur;
+    uniform float uMaxBlur, uFrame;
     void main() {
       vec4 c0 = texture2D(tColor, vUv);
       float r0 = abs(c0.a) * uMaxBlur;
       vec3 sum = c0.rgb; float wsum = 1.0;
-      float spin = ign(gl_FragCoord.xy) * 6.2832;
+      float spin = ign(gl_FragCoord.xy + uFrame * 5.588) * 6.2832;
       if (r0 > 0.5) for (int i = 1; i < 40; i++) {
         float r = sqrt(float(i) / 40.0) * r0, a = float(i) * 2.39996 + spin;
         vec4 s = textureLod(tColor, vUv + vec2(cos(a), sin(a)) * r * uTexel * 2.0, 0.0);
@@ -135,6 +146,7 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
     }`, { ...fromLit, tDof: { value: smooth.texture }, tBloom: { value: mips[0].texture }, uMaxBlur: dofPass.uniforms.uMaxBlur, tPrev: { value: prev.texture }, uFade: { value: 0 } });
 
   const quad = new FullScreenQuad();
+  const view = new THREE.Matrix4();
   const draw = (mat, out) => { quad.material = mat; renderer.setRenderTarget(out); quad.render(renderer); };
 
   return {
@@ -143,7 +155,8 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
     crossfade(seconds) { if (seconds > 0 && last) { snap = true; fadeTime = seconds; } },
     setSize(w, h) {
       if (w === hdr.width && h === hdr.height) return;
-      hdr.setSize(w, h); lit.setSize(w, h); prev.setSize(w, h);
+      hdr.setSize(w, h); lit.setSize(w, h); sum.setSize(w, h); prev.setSize(w, h);
+      u.uFrame.value = 0;
       snap = false; fade = 0;
       const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
       for (const t of [half, blurred, smooth]) t.setSize(hw, hh);
@@ -152,10 +165,20 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
       ao.setSize(Math.ceil(w * s), Math.ceil(h * s));
       mips.forEach((m, i) => m.setSize(Math.max(1, hw >> i), Math.max(1, hh >> i)));
       u.uTexel.value.set(1 / w, 1 / h);
-      dofPass.uniforms.uMaxBlur.value = hh * 0.03;
+      dofPass.uniforms.uMaxBlur.value = hh * 0.02;
     },
-    render() {
+    get settling() { return u.uFrame.value < JITTER - 1; },
+    // `more` folds another jittered sample into the last frame.
+    render(more = false) {
       const now = performance.now();
+      u.uFrame.value = more ? u.uFrame.value + 1 : 0;
+      if (more) {
+        draw(copyPass, sum);
+        view.copy(camera.projectionMatrix);
+        camera.projectionMatrix.elements[8] += (2 * halton(u.uFrame.value, 2)) / hdr.width;
+        camera.projectionMatrix.elements[9] += (2 * halton(u.uFrame.value, 3)) / hdr.height;
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
       if (snap) { draw(copyPass, prev); fade = 1; snap = false; } else fade = Math.max(0, fade - (now - last) / 1000 / fadeTime);
       last = now;
       finalPass.uniforms.uFade.value = fade * fade * (3 - 2 * fade);
@@ -163,6 +186,7 @@ export function createPipeline(renderer, scene, camera, { aoRadius, aoBox }) {
       renderer.render(scene, camera);
       ao.render(renderer, null, hdr);
       draw(litPass, lit);
+      if (more) { camera.projectionMatrix.copy(view); camera.projectionMatrixInverse.copy(view).invert(); }
       if (u.uAperture.value > 0) { draw(downPass, half); draw(dofPass, blurred); draw(smoothPass, smooth); }
       let src = lit;
       mips.forEach((m, i) => {

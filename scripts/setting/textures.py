@@ -24,14 +24,15 @@ def ph(name, m, res, size):
     return load(f'tex/{name}/{m}_{res}.jpg', size)
 
 
-# Honed marble for the counter.
-acg = lambda m, s: load(f'acg/Marble014/Marble014_2K-JPG_{m}.jpg', s)
-c = acg('Color', 2048)
-save('stone_color', c * np.array([1.0, 0.99, 0.97]), 90)
-r = acg('Roughness', 1024)[..., 0]
+# Solid oak countertop with a satin oil finish. Turned so the grain runs along the counter.
+oak = lambda m, s: np.rot90(ph('oak_veneer_01', m, '2k', s))
+c = oak('Diffuse', 2048)
+save('top_color', c * np.array([1.06, 1.05, 1.04]), 90)
+r = oak('arm', 1024)[..., 1]
 r = (r - r.mean()) / (r.std() + 1e-4)
-save('stone_orm', orm(np.ones_like(r), np.clip(0.24 + 0.04 * r, 0.12, 0.4)))
-save('stone_normal', acg('NormalGL', 1024))
+save('top_orm', orm(np.ones_like(r), np.clip(0.28 + 0.05 * r, 0.18, 0.42)))
+n = oak('nor_gl', 1024)
+save('top_normal', np.stack([1 - n[..., 1], n[..., 0], n[..., 2]], -1))
 
 for name, src, res, tint in [('walnut', 'walnut_veneer', '2k', (0.66, 0.6, 0.56)), ('oak', 'oak_veneer_01', '2k', (0.95, 0.9, 0.85)),
                              ('floor', 'terrazzo_tiles', '1k', (0.9, 0.86, 0.8)), ('linen', 'rough_linen', '1k', None)]:
@@ -74,10 +75,10 @@ h = prof * 0.0015 + (wave * 0.00035 + tilt + np.sin(fu * np.pi) * np.sin(fv * np
 gy, gx = np.gradient(h, SIZE / S)
 n = np.stack([-gx, gy, np.ones_like(h)], -1)
 n /= np.linalg.norm(n, axis=-1, keepdims=True)
-base = np.array([0.27, 0.33, 0.30])
-shade = (0.9 + 0.2 * rnd[..., 2]) * (1 + 0.035 * noise(30, 6) + 0.02 * noise(120, 8)) * (0.85 + 0.15 * np.clip(d / 0.008, 0, 1))
+base = np.array([0.30, 0.345, 0.32])
+shade = (0.94 + 0.12 * rnd[..., 2]) * (1 + 0.035 * noise(30, 6) + 0.02 * noise(120, 8)) * (0.85 + 0.15 * np.clip(d / 0.008, 0, 1))
 col = base * shade[..., None] * (1 + (rnd[..., 3:4] - .5) * np.array([0.08, 0, -0.08]))
-grout = np.array([0.40, 0.38, 0.35])
+grout = np.array([0.37, 0.38, 0.355])
 save('tile_color', col * inside[..., None] + grout * (1 - inside[..., None]))
 save('tile_normal', n * .5 + .5)
 rough = (0.12 + 0.08 * rnd[..., 4] + 0.03 * noise(60, 10)) * inside + 0.9 * (1 - inside)

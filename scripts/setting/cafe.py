@@ -88,8 +88,8 @@ def mat(name, color=(0.8, 0.8, 0.8), rough=0.6, tex=None, scale=1.0, maps=False,
     return m
 
 
-mat('counter', tex='stone', scale=1.5, maps=True, nstr=0.25)
-mat('stone', tex='stone', scale=1.5, rough=0.3)
+mat('counter', tex='top', scale=1.83, maps=True, nstr=0.5)  # the scan covers 1.83 m
+mat('top', tex='top', scale=1.83, rough=0.4)
 mat('walnut', tex='walnut', scale=1.8, rough=0.5)
 mat('oak', tex='oak', scale=1.8, rough=0.55)
 mat('plaster', tex='plaster', scale=3.0, rough=0.9)
@@ -103,7 +103,6 @@ mat('clay', (0.42, 0.33, 0.25), 0.7)
 mat('sage', (0.22, 0.26, 0.21), 0.25)
 mat('char', (0.05, 0.047, 0.044), 0.5)
 mat('kraft', (0.40, 0.28, 0.18), 0.8)
-mat('coffee', (0.30, 0.14, 0.05), 0.25)
 mat('soil', (0.05, 0.035, 0.025), 1.0)
 mat('wood', (0.16, 0.09, 0.05), 0.5)
 mat('bulb', (1, 1, 1), emit=((1.0, 0.74, 0.48), 6))
@@ -213,13 +212,11 @@ def smooth(pts, n=3):
     return out + [pts[-1]]
 
 
-def cup(m, pos, r=0.043, h=0.062, fill=False, rot=None, seg=20):
-    rot = random.uniform(0, 6.28) if rot is None else rot
+def cup(m, pos, r=0.043, h=0.062, seg=20):
+    rot = random.uniform(0, 6.28)
     prof = [(0, 0.003), (r * .5, 0.003), (r * .55, 0.001)] + smooth([(r * .58, .004), (r * .8, h * .25), (r * .95, h * .6), (r, h * .97)]) + \
         [(r - .0015, h), (r - .0035, h * .97)] + smooth([(r - .0035, h * .97), (r * .95 - .004, h * .6), (r * .8 - .005, h * .28), (r * .4, .012), (0, .011)])[1:]
     lathe(m, prof, pos, seg)
-    if fill:
-        lathe('coffee', [(r * .93, h * .84), (0, h * .84)], pos, seg)
     bm = bmesh.new()
     bm.loops.layers.uv.new('UVMap')
     c, R, rings = B(*pos), Matrix.Rotation(rot, 3, 'Z'), []
@@ -304,10 +301,6 @@ z = CZ0 + .04
 while z < CZ1 - .1:
     box('walnut', (CX0 + .015, FL + .08, z), (CX0 + .03, -0.07, z + .036), 'XyY', 0.6)
     z += .05
-saucer('glaze', (-0.60, 0, 0.14), seg=48)
-cup('glaze', (-0.60, 0.008, 0.14), fill=True, rot=2.7, seg=48)
-near = props[:]
-props.clear()
 
 # Room shell
 quad('floor', [(X0, FL, Z1), (X1, FL, Z1), (X1, FL, Z0), (X0, FL, Z0)], 0.5)
@@ -354,7 +347,7 @@ window_wall('x', Z1, X0, X1, [(X0 + .4, 0.4), (1.3, X1 - .5)], 1, d=0.4)
 # Back bar
 GROUP[0] = 'backbar'
 BX0, BZ = WX + .2, Z0 + .6
-box('stone', (BX0, -0.04, Z0), (X1, 0, BZ), 'zX', 1.5)
+box('top', (BX0, -0.04, Z0), (X1, 0, BZ), 'zX', 1.5)
 box('walnut', (BX0 + .02, FL, Z0), (X1, -0.04, BZ - .05), 'zXyY', 0.8)
 x = BX0 + .02
 while x < X1 - .2:
@@ -542,8 +535,7 @@ def join(objs, name):
 
 
 prop = join(props, 'props')
-cupset = join(near, 'cup')
-PROPS = (prop, cupset, join(backprops, 'backbar_props'))
+PROPS = (prop, join(backprops, 'backbar_props'))
 glow = join(glows, 'glow')
 
 # ---------------------------------------------------------------- lighting
@@ -740,8 +732,8 @@ for o in PROPS:
     me.color_attributes.render_color_index = 0
 
 # Outside view, only needed through the windows.
-small = sky.reshape(1024, 2, 2048, 2, 3).mean((1, 3)) * GAIN
-meta['outside'] = save_ldr(small, 'outside.jpg', float(np.percentile(small, 99.5)), 85)
+outside = sky * GAIN
+meta['outside'] = save_ldr(outside, 'outside.jpg', float(np.percentile(outside, 99.5)), 85)
 
 # The viewer's key light keeps the sun's bearing but sits higher, like a broad window.
 meta.update(key=list(Vector((KEY.x, 0.9, KEY.z)).normalized()),

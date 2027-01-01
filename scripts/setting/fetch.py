@@ -1,12 +1,11 @@
 # Downloads the CC0 sources for the café setting into .cache/setting.
-import io, json, os, urllib.request, zipfile
+import json, os, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 CACHE = os.path.join(os.path.dirname(__file__), '..', '..', '.cache', 'setting')
 HDRIS = [('epping_forest_01', '4k'), ('poly_haven_studio', '2k')]
 TEXTURES = [('walnut_veneer', '2k'), ('oak_veneer_01', '2k'), ('plastered_wall_03', '2k'), ('terrazzo_tiles', '1k'), ('rough_linen', '1k')]
 MODELS = ['pachira_aquatica_01', 'potted_plant_04', 'ceramic_vase_02', 'modern_arm_chair_01']
-ACG = ['Marble014']
 
 
 def get(url):
@@ -36,7 +35,3 @@ for n in MODELS:
     jobs += [(g['url'], f'mod/{n}/{n}.gltf')] + [(v['url'], f'mod/{n}/{k}') for k, v in g['include'].items()]
 with ThreadPoolExecutor(8) as ex:
     list(ex.map(save, jobs))
-for n in ACG:
-    d = os.path.join(CACHE, 'acg', n)
-    if not os.path.isdir(d):
-        zipfile.ZipFile(io.BytesIO(get(f'https://ambientcg.com/get?file={n}_2K-JPG.zip'))).extractall(d)

@@ -6,7 +6,8 @@ const BASE = `${import.meta.env.BASE_URL}setting/`;
 export const ENV_PEAK = 6; // matches scripts/setting/env.py
 // Lifts and neutralizes the baked light toward bright daylight.
 const GRADE = 'vec3(1.5, 1.6, 1.8)';
-export const SHADOW = 'pow(sh.r, 2.4) * mix(0.45, 1.0, sh.g)';
+export const SHADOW = 'mix(0.06, 1.0, pow(sh.r, 2.4)) * mix(0.5, 1.0, sh.g)';
+export const TOP_TILE = 1.83; // meters covered by the countertop texture, as in scripts/setting/cafe.py
 
 // The café is built and lit in Blender by scripts/setting; its diffuse light arrives prebaked.
 export async function loadSetting(gltfLoader) {
@@ -60,7 +61,8 @@ export function buildSetting({ meta, root, lightmap, outside }, { envMap, aniso,
           vec3 wp = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
           vec2 sh = mix(vec2(1.0), texture2D(tShadow, (wp.xz - uShadowRect.xy) * uShadowRect.zw).rg, step(-0.003, wp.y));
           baked *= ${SHADOW};
-          open *= sh.r * sh.r;` : ''}
+          // Satin sheen, held back where the body hides the room.
+          open *= 1.4 * sh.r * sh.r;` : ''}
           reflectedLight.directDiffuse = vec3(0.0);
           reflectedLight.directSpecular = vec3(0.0);
           reflectedLight.indirectDiffuse = material.diffuseContribution * baked;
@@ -86,7 +88,7 @@ export function buildSetting({ meta, root, lightmap, outside }, { envMap, aniso,
   return {
     group,
     // Lets the model reflect the countertop it stands on.
-    counter: { ...uniforms, tStone: { value: top.material.map }, uCounter: { value: new THREE.Vector4(b.min.x, b.min.z, b.max.x, b.max.z) } },
+    counter: { ...uniforms, tTop: { value: top.material.map }, uCounter: { value: new THREE.Vector4(b.min.x, b.min.z, b.max.x, b.max.z) } },
     // Walls are one-sided; clear the back bar too when the camera orbits behind it.
     update(eye) { for (const o of backbar) o.visible = eye.z > meta.backbar + 0.15; },
   };
@@ -96,12 +98,13 @@ export function buildSetting({ meta, root, lightmap, outside }, { envMap, aniso,
 export function bakeShadow(renderer, model, bounds, keyDir) {
   const c = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
   const top = size.y * 1.02 + 0.001;
-  const reach = top * 1.6;
+  const reach = top * 1.2;
   const span = Math.max(size.x, size.z) + reach * 2;
-  const N = 512;
+  const N = 768;
   const rt = () => new THREE.WebGLRenderTarget(N, N, { type: THREE.HalfFloatType, depthBuffer: false });
   const heights = rt(), out = rt();
-  // Highest and lowest surface over each point, gathered with max blending.
+  // Highest and lowest surface over each point, gathered with max blending in two height bands
+  // so that a handle sticking out above the base does not cast a solid wall of shadow.
   const holder = new THREE.Scene();
   holder.overrideMaterial = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, depthTest: false, depthWrite: false, forceSinglePass: true,
@@ -110,7 +113,8 @@ export function bakeShadow(renderer, model, bounds, keyDir) {
     vertexShader: `varying float vY;
       void main() { vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform float uTop; varying float vY;
-      void main() { if (vY < -0.001) discard; float y = clamp(vY, 0.0, uTop); gl_FragColor = vec4(y + 0.01, uTop - y + 0.01, 0.0, 1.0); }`,
+      void main() { if (vY < -0.001) discard; float y = clamp(vY, 0.0, uTop); vec2 h = vec2(y + 0.01, uTop - y + 0.01);
+        gl_FragColor = y < uTop * 0.3 ? vec4(h, 0.0, 0.0) : vec4(0.0, 0.0, h); }`,
   });
   const cam = new THREE.OrthographicCamera(-span / 2, span / 2, span / 2, -span / 2, 0, top * 4);
   cam.position.set(c.x, top * 2, c.z);
@@ -118,51 +122,71 @@ export function bakeShadow(renderer, model, bounds, keyDir) {
   cam.lookAt(c.x, 0, c.z);
 
   const bake = fullscreen(`varying vec2 vUv; uniform sampler2D tH; uniform float uSpan, uTop, uReach; uniform vec3 uKey;
-    // (low, high) of the column at p; low > high when empty.
-    vec2 col(vec2 p) {
+    vec4 bands(vec2 p) {
       vec2 uv = p / uSpan + 0.5;
-      vec2 h = textureLod(tH, vec2(uv.x, 1.0 - uv.y), 0.0).rg;
-      return h.r <= 0.005 ? vec2(1e3, -1e3) : vec2(uTop - h.g + 0.01, h.r - 0.01);
+      return textureLod(tH, vec2(uv.x, 1.0 - uv.y), 0.0);
+    }
+    // (low, high) of one band; low > high when empty.
+    vec2 band(vec2 h) { return h.r <= 0.005 ? vec2(1e3, -1e3) : vec2(uTop - h.g + 0.01, h.r - 0.01); }
+    vec2 col(vec2 p) {
+      vec4 b = bands(p);
+      vec2 lo = band(b.rg), hi = band(b.ba);
+      return vec2(min(lo.x, hi.x), max(lo.y, hi.y));
+    }
+    bool inside(vec2 h, float y) { return y > h.x - 0.01 * uTop && y < h.y + 0.02 * uTop; }
+    // Overlap of an interval with four equal slices of the cosine-weighted sky.
+    vec4 cover(vec2 s, float o, float w) {
+      vec4 a = o + vec4(0.0, 1.0, 2.0, 3.0) * w;
+      return clamp((min(a + w, vec4(s.y)) - max(a, vec4(s.x))) / w, 0.0, 1.0);
     }
     void main() {
       vec2 p = (vUv - 0.5) * uSpan;
       float j0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       float sky = 0.0;
-      const int DIRS = 16, STEPS = 16;
+      const int DIRS = 16, STEPS = 20;
       for (int i = 0; i < DIRS; i++) {
         float a = (float(i) + j0) / float(DIRS) * 6.2832;
         vec2 d = vec2(cos(a), sin(a));
-        float blocked = 0.0;
+        // Union of what every column along this direction hides, with finer slices near the horizon.
+        vec4 low = vec4(0.0), high = vec4(0.0);
         for (int j = 0; j < STEPS; j++) {
           float t = (float(j) + 0.5) / float(STEPS);
-          float r = t * t * uReach + uSpan / 1024.0;
+          float r = t * t * uReach + uSpan / 1536.0;
           vec2 h = col(p + d * r);
-          if (h.y > -1.0) {
-            // Share of the cosine-weighted slice this column covers.
-            vec2 s = h * h / (h * h + r * r);
-            blocked = max(blocked, (s.y - s.x) * (1.0 - t * t * t));
-          }
+          if (h.y < -1.0) continue;
+          vec2 s = h * h / (h * h + r * r);
+          float fade = 1.0 - t * t * t;
+          low = max(low, cover(s, 0.0, 0.05) * fade);
+          high = max(high, cover(s, 0.2, 0.2) * fade);
         }
-        sky += 1.0 - blocked;
+        sky += 1.0 - dot(low, vec4(0.05)) - dot(high, vec4(0.2));
       }
-      float contact = smoothstep(0.0, uTop * 0.05, col(p).x);
+      // Tight darkening right around whatever touches the counter.
+      float contact = 0.0;
+      for (int i = 0; i < 16; i++) {
+        float a = float(i) * 2.39996 + j0 * 6.2832, r = sqrt((float(i) + 0.5) / 16.0) * uTop * 0.035;
+        contact += smoothstep(0.0, uTop * 0.035, col(p + vec2(cos(a), sin(a)) * r).x);
+      }
+      contact /= 16.0;
 
       vec3 tx = normalize(cross(uKey, vec3(0.0, 1.0, 0.0))), ty = cross(tx, uKey);
       float lit = 0.0;
       const int RAYS = 24, MARCH = 24;
       for (int i = 0; i < RAYS; i++) {
-        float a = float(i) * 2.39996 + j0 * 6.2832, r = sqrt((float(i) + 0.5) / float(RAYS)) * 0.3;
+        float a = float(i) * 2.39996 + j0 * 6.2832, r = sqrt((float(i) + 0.5) / float(RAYS)) * 0.35;
         vec3 d = normalize(uKey + (tx * cos(a) + ty * sin(a)) * r);
         float len = uTop / max(d.y, 0.15), vis = 1.0;
         for (int j = 0; j < MARCH; j++) {
           float t = (float(j) + j0) / float(MARCH);
           vec3 q = d * (t * t * len);
-          vec2 h = col(p + q.xz);
-          if (q.y > h.x - 0.01 * uTop && q.y < h.y) { vis = 0.0; break; }
+          vec4 b = bands(p + q.xz);
+          vec2 lo = band(b.rg), hi = band(b.ba);
+          // Both bands filled means solid body; thin walls alone would let rays slip through.
+          if (lo.y > -1.0 && hi.y > -1.0 ? inside(vec2(lo.x, hi.y), q.y) : inside(lo, q.y) || inside(hi, q.y)) { vis = 0.0; break; }
         }
         lit += vis;
       }
-      gl_FragColor = vec4(sky / float(DIRS) * mix(0.1, 1.0, contact), lit / float(RAYS) * contact, 0.0, 1.0);
+      gl_FragColor = vec4(sky / float(DIRS) * mix(0.2, 1.0, contact), lit / float(RAYS) * contact, 0.0, 1.0);
     }`, { tH: { value: heights.texture }, uSpan: { value: span }, uTop: { value: top }, uReach: { value: reach }, uKey: { value: keyDir } });
   const quad = new FullScreenQuad(bake);
   return {
